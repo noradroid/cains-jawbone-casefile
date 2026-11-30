@@ -73,6 +73,7 @@
             </div>
           </div>
         </div>
+        <div id="linkHint" class="linkhint" hidden role="status"></div>
         <div id="corkWrap">
           <div id="sizer"><div id="cork"></div></div>
         </div>
@@ -160,7 +161,10 @@
             <b>Page reader:</b> highlight and annotate words, tag pages, lock a
             page to the one before or after it.
           </li>
-          <li><b>Board:</b> pin pages and sticky notes anywhere.</li>
+          <li>
+            <b>Board:</b> pin pages, quotes and notes, then drag a red pin to
+            another to connect them with string.
+          </li>
           <li>
             <b>Solution:</b> put the pages in order and record your verdict.
           </li>
@@ -172,6 +176,7 @@
           </p>
           <button class="btn red" id="introGo">Open the case</button>
         </div>
+        <p class="ver" id="buildInfo"></p>
       </div>
     </div>
     <aside id="dict" class="dict" hidden role="dialog" aria-label="Dictionary">
@@ -192,6 +197,7 @@
     </aside>
     <div id="toast" hidden></div>
 
+    <script src="version.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

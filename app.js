@@ -439,7 +439,7 @@
     <header class="shead"><button class="navb" data-nav="-1" aria-label="Previous page">‹</button><h2>Page ${p}</h2><button class="navb" data-nav="1" aria-label="Next page">›</button>
       <span class="stamp" title="Your position in the sequence">#${pos}${S.sure[p] ? ' sure' : ''}</span><button class="close" data-close>Close</button></header>
     <div class="tbody"><div class="typed" id="typed">${body(PAGES[p - 1], searchRes && searchRes.r, p, true)}</div><aside class="margin" id="margin" aria-label="Highlight notes"></aside></div>
-    <div class="hlbar"><button class="btn hlb" id="hlBtn">Highlight selection <kbd>Enter</kbd></button><button class="btn lkb" id="lookBtn">Look up <kbd>D</kbd></button>${(S.marks[p] || []).length ? `<button class="ul" id="hlClear">Clear highlights</button>` : ''}<span>Select words and press Enter (or the button), then add a note if you like. Tab to a highlight and press Enter, or click it, to edit or remove it.</span></div>
+    <div class="hlbar"><button class="btn hlb" id="hlBtn">Highlight selection <kbd>Enter</kbd></button><button class="btn lkb" id="lookBtn">Look up <kbd>D</kbd></button><button class="btn lkb" id="quoteBtn">Pin quote <kbd>Q</kbd></button>${(S.marks[p] || []).length ? `<button class="ul" id="hlClear">Clear highlights</button>` : ''}<span>Select words and press Enter (or the button), then add a note if you like. Tab to a highlight and press Enter, or click it, to edit or remove it.</span></div>
     ${hlNotes(p)}
     <div class="meta">
       <div class="tags">${tags.map((t) => chip(t, 1)).join('')}<form id="tagF"><input id="tagIn" list="tagList" placeholder="Add a tag, press Enter" aria-label="Add tag"></form></div>
@@ -497,6 +497,11 @@
     }
     if (t.id === 'hlBtn') return addMark();
     if (t.id === 'lookBtn') return lookSelection();
+    if (t.id === 'quoteBtn') return quoteSelection();
+    if (t.id === 'hlQuote') {
+      const m = S.marks[cur][popK];
+      return pinQuote(cur, m[0], m[1]);
+    }
     if (t.id === 'hlLook') {
       const m = S.marks[cur][popK];
       closePop();
@@ -634,6 +639,11 @@
     getSelection().removeAllRanges();
     renderReader();
     openPop(k, true);
+  }
+  function quoteSelection() {
+    if (!lastSel || lastSel.p !== cur || lastSel.e <= lastSel.s)
+      return toast('Select some words on the page first');
+    pinQuote(cur, lastSel.s, lastSel.e);
   }
   function lookSelection() {
     if (!lastSel || lastSel.p !== cur || lastSel.e <= lastSel.s)
@@ -867,7 +877,7 @@
     const pop = document.createElement('div');
     pop.id = 'hlPop';
     pop.className = 'hlpop';
-    pop.innerHTML = `<div class="q">“${esc(PAGES[cur - 1].slice(m[0], m[1]))}”</div><textarea id="hlNote" rows="3" placeholder="Note, e.g. a definition or who this refers to" aria-label="Highlight note">${esc(m[2] || '')}</textarea><div class="acts"><button class="ul" id="hlDel">Remove highlight</button><button class="ul" id="hlLook">Look up</button><button class="btn" id="hlDone">Done</button></div>`;
+    pop.innerHTML = `<div class="q">“${esc(PAGES[cur - 1].slice(m[0], m[1]))}”</div><textarea id="hlNote" rows="3" placeholder="Note, e.g. a definition or who this refers to" aria-label="Highlight note">${esc(m[2] || '')}</textarea><div class="acts"><button class="ul" id="hlDel">Remove highlight</button><button class="ul" id="hlLook">Look up</button><button class="ul" id="hlQuote">Pin quote</button><button class="btn" id="hlDone">Done</button></div>`;
     sh.querySelector('.tbody').after(pop);
     const w = pop.offsetWidth;
     pop.style.top = r.bottom - sr.top + 8 + 'px';
@@ -966,7 +976,7 @@
   /* ---------- boards ---------- */
   const board = () => S.boards[S.active];
   const topZ = () => Math.max(1, ...board().items.map((i) => i.z || 1));
-  function pin(p, bi = S.active, at) {
+  function pin(p, bi = S.active, at, extra) {
     const b = S.boards[bi],
       w = $('#corkWrap'),
       z = S.zoom,
@@ -996,16 +1006,28 @@
       x,
       y,
       z: Math.max(1, ...b.items.map((i) => i.z || 1)) + 1,
+      ...extra,
     });
     save();
     if (bi === S.active) renderBoard();
-    toast(`Page ${p} pinned to ${b.name}`);
+    toast(`${extra ? 'Quote from page' : 'Page'} ${p} pinned to ${b.name}`);
+  }
+  function pinQuote(p, s, e) {
+    // a quote is a page item limited to text offsets [s, e)
+    const t = PAGES[p - 1];
+    while (s < e && /\s/.test(t[s])) s++;
+    while (e > s && /\s/.test(t[e - 1])) e--;
+    if (e <= s) return toast('Select some words on the page first');
+    pin(p, S.active, null, { type: 'quote', s, e });
   }
   function itemHTML(it) {
     const pos = `left:${it.x}px;top:${it.y}px;z-index:${it.z || 1}`;
+    const tack = `<button class="tack" data-tack="${it.id}" title="Drag to another item to connect with string" aria-label="Connect with string"></button>`;
+    if (it.type === 'quote')
+      return `<div class="it qt" data-id="${it.id}" style="${pos}"><div class="grip">${tack}<b>p.${it.page}</b><button data-open="${it.page}">Open</button><button class="rm" data-rm="${it.id}" aria-label="Remove quote">×</button></div><blockquote class="qtext">“${esc(PAGES[it.page - 1].slice(it.s, it.e))}”</blockquote></div>`;
     if (it.type === 'page')
-      return `<div class="it pg" data-id="${it.id}" style="${pos}"><div class="grip"><i class="tack"></i><b>p.${it.page}</b>${chips(it.page)}<button data-open="${it.page}">Open</button><button class="rm" data-rm="${it.id}" aria-label="Unpin page">×</button></div><div class="ptext">${body(PAGES[it.page - 1], null, it.page)}</div></div>`;
-    return `<div class="it note c${it.color || 0}" data-id="${it.id}" style="${pos}"><div class="grip"><i class="tack"></i><button data-color="${it.id}">Colour</button><button class="rm" data-rm="${it.id}" aria-label="Remove note">×</button></div><textarea data-note="${it.id}"${it.w ? ` style="width:${it.w}px;height:${it.h}px"` : ''} placeholder="Write a clue…" aria-label="Sticky note">${esc(it.text || '')}</textarea></div>`;
+      return `<div class="it pg" data-id="${it.id}" style="${pos}"><div class="grip">${tack}<b>p.${it.page}</b>${chips(it.page)}<button data-open="${it.page}">Open</button><button class="rm" data-rm="${it.id}" aria-label="Unpin page">×</button></div><div class="ptext">${body(PAGES[it.page - 1], null, it.page)}</div></div>`;
+    return `<div class="it note c${it.color || 0}" data-id="${it.id}" style="${pos}"><div class="grip">${tack}<button data-color="${it.id}">Colour</button><button class="rm" data-rm="${it.id}" aria-label="Remove note">×</button></div><textarea data-note="${it.id}"${it.w ? ` style="width:${it.w}px;height:${it.h}px"` : ''} placeholder="Write a clue…" aria-label="Sticky note">${esc(it.text || '')}</textarea></div>`;
   }
   function renderBoard() {
     $('#boardTabs').innerHTML = S.boards
@@ -1015,11 +1037,20 @@
       )
       .join('');
     const b = board();
-    $('#cork').innerHTML = b.items.length
-      ? b.items.map(itemHTML).join('')
-      : `<div class="corkempty"><h2>The case</h2><p>One hundred pages, printed out of order. Six people are murdered; six people do the murdering. Put the pages back in sequence and name them all.</p><p>Drag a page from the cabinet onto the cork, or press <b>Pin</b>. Add sticky notes for your theories. Drag anything by its top edge. Everything you do is kept in this browser.</p></div>`;
+    if (!Array.isArray(b.links)) b.links = [];
+    $('#cork').innerHTML =
+      `<svg id="strings" class="strings" width="${CW}" height="${CH}" aria-hidden="true"></svg><svg id="pullLayer" class="strings pulllayer" width="${CW}" height="${CH}" aria-hidden="true"></svg><button id="linkDel" class="linkdel" hidden>Remove link</button>` +
+      (b.items.length
+        ? b.items.map(itemHTML).join('')
+        : `<div class="corkempty"><h2>The case</h2><p>One hundred pages, printed out of order. Six people are murdered; six people do the murdering. Put the pages back in sequence and name them all.</p><p>Drag a page from the cabinet onto the cork, or press <b>Pin</b>. Add sticky notes for your theories. Drag anything by its top edge, and drag a red pin onto another item to connect them with string. Everything you do is kept in this browser.</p></div>`);
     $('#delBoard').disabled = S.boards.length < 2;
     applyZoom();
+    if (linkFrom) {
+      const src = $('#cork').querySelector(`.it[data-id="${linkFrom}"]`);
+      if (src) src.classList.add('linksrc');
+      else endLinkMode();
+    }
+    drawLinks();
   }
   function applyZoom() {
     const z = S.zoom;
@@ -1135,13 +1166,112 @@
       });
   });
   const findItem = (id) => board().items.find((i) => i.id === id);
+  /* ---------- strings between board items ---------- */
+  let linkFrom = null,
+    selLink = null;
+  function anchor(id) {
+    // the item's tack, in board coordinates
+    const it = findItem(id),
+      el = $('#cork').querySelector(`.it[data-id="${id}"]`);
+    return it && el ? { x: it.x + el.offsetWidth / 2, y: it.y + 2 } : null;
+  }
+  function drawLinks() {
+    const svg = $('#strings');
+    if (!svg) return;
+    const del = $('#linkDel');
+    del.hidden = true;
+    svg.innerHTML = (board().links || [])
+      .map((l) => {
+        const a = anchor(l.a),
+          b = anchor(l.b);
+        if (!a || !b) return '';
+        const cx = (a.x + b.x) / 2,
+          cy =
+            (a.y + b.y) / 2 +
+            Math.min(90, Math.hypot(b.x - a.x, b.y - a.y) * 0.12); // a little slack
+        const d = `M${a.x},${a.y} Q${cx},${cy} ${b.x},${b.y}`;
+        if (l.id === selLink) {
+          del.hidden = false;
+          del.style.left = (a.x + 2 * cx + b.x) / 4 + 'px';
+          del.style.top = (a.y + 2 * cy + b.y) / 4 + 'px';
+        }
+        return `<g class="str${l.id === selLink ? ' sel' : ''}" data-link-id="${l.id}"><path class="hit" d="${d}"/><path class="line" d="${d}"/></g>`;
+      })
+      .join('');
+  }
+  function startLinkMode(id) {
+    endLinkMode();
+    linkFrom = id;
+    selLink = null;
+    const it = findItem(id),
+      el = $('#cork').querySelector(`.it[data-id="${id}"]`);
+    if (el) el.classList.add('linksrc');
+    const what =
+      it.type === 'note'
+        ? 'this note'
+        : it.type === 'quote'
+          ? `the quote from p.${it.page}`
+          : `p.${it.page}`;
+    const h = $('#linkHint');
+    h.textContent = `Connecting ${what}: tap another page, quote or note. Esc to cancel.`;
+    h.hidden = false;
+    drawLinks();
+  }
+  function endLinkMode() {
+    linkFrom = null;
+    $('#linkHint').hidden = true;
+    document
+      .querySelectorAll('#cork .linksrc')
+      .forEach((x) => x.classList.remove('linksrc'));
+  }
+  function addLink(a, b) {
+    const L = board().links || (board().links = []);
+    if (L.some((l) => (l.a === a && l.b === b) || (l.a === b && l.b === a)))
+      return toast('Already connected');
+    L.push({ id: uid(), a, b });
+    save();
+    drawLinks();
+  }
+  function removeLink(id) {
+    board().links = (board().links || []).filter((l) => l.id !== id);
+    selLink = null;
+    save();
+    drawLinks();
+  }
   $('#cork').addEventListener('click', (e) => {
     const t = e.target;
+    if (swallowClick) {
+      swallowClick = false;
+      if (t.closest('[data-tack]')) return;
+    } // the click that ends a pin press
+    if (linkFrom) {
+      // second click of a connection
+      const el = t.closest('.it'),
+        from = linkFrom;
+      endLinkMode();
+      if (el && el.dataset.id !== from) addLink(from, el.dataset.id);
+      return;
+    }
+    if (t.id === 'linkDel') return removeLink(selLink);
+    const g = t.closest('[data-link-id]');
+    if (g) {
+      selLink = g.dataset.linkId;
+      return drawLinks();
+    }
+    if (selLink) {
+      selLink = null;
+      drawLinks();
+    }
+    const tk = t.closest('[data-tack]');
+    if (tk) return startLinkMode(tk.dataset.tack); // tap or keyboard on a pin
     const o = t.closest('[data-open]');
     if (o) return openPage(+o.dataset.open);
     const r = t.closest('[data-rm]');
     if (r) {
       board().items = board().items.filter((i) => i.id !== r.dataset.rm);
+      board().links = (board().links || []).filter(
+        (l) => l.a !== r.dataset.rm && l.b !== r.dataset.rm,
+      );
       save();
       renderBoard();
       return;
@@ -1161,7 +1291,124 @@
       save();
     }
   });
-  let drag = null;
+  let drag = null,
+    pull = null,
+    swallowClick = false;
+  const boardPt = (e) => {
+    const r = $('#cork').getBoundingClientRect();
+    return {
+      x: (e.clientX - r.left) / S.zoom,
+      y: (e.clientY - r.top) / S.zoom,
+    };
+  };
+  const itemAt = (e) => {
+    const el = document.elementFromPoint(e.clientX, e.clientY);
+    return el && el.closest('#cork .it');
+  };
+  function clearPull() {
+    const tmp = document.getElementById('pullStr');
+    if (tmp) tmp.remove();
+    document
+      .querySelectorAll('#cork .linktarget, #cork .linksrc')
+      .forEach((x) => x.classList.remove('linktarget', 'linksrc'));
+    pull = null;
+  }
+  $('#cork').addEventListener('pointerdown', (e) => {
+    // press a pin: drag to another item to connect
+    swallowClick = false;
+    const tk = e.target.closest('[data-tack]');
+    if (!tk) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (linkFrom) return; // a tap-to-connect is in progress; the click handler finishes it
+    tk.setPointerCapture(e.pointerId);
+    pull = {
+      from: tk.dataset.tack,
+      sx: e.clientX,
+      sy: e.clientY,
+      moved: false,
+    };
+  });
+  // Dragging near the board's edge scrolls it, so far-away cards can be reached (strings and card moves).
+  let edgePt = null,
+    edgeOn = false;
+  function edgeWatch(e) {
+    edgePt = { clientX: e.clientX, clientY: e.clientY };
+    if (!edgeOn) {
+      edgeOn = true;
+      requestAnimationFrame(edgeTick);
+    }
+  }
+  function edgeTick() {
+    if (!edgePt || (!(pull && pull.moved) && !drag)) {
+      edgeOn = false;
+      edgePt = null;
+      return;
+    }
+    const w = $('#corkWrap'),
+      r = w.getBoundingClientRect(),
+      m = 48,
+      sp = 12;
+    const dx =
+      edgePt.clientX < r.left + m ? -sp : edgePt.clientX > r.right - m ? sp : 0;
+    const dy =
+      edgePt.clientY < r.top + m ? -sp : edgePt.clientY > r.bottom - m ? sp : 0;
+    if (dx || dy) {
+      const l = w.scrollLeft,
+        tp = w.scrollTop;
+      w.scrollLeft += dx;
+      w.scrollTop += dy;
+      if (w.scrollLeft !== l || w.scrollTop !== tp) {
+        if (pull) pullTo(edgePt);
+        else if (drag) dragTo(edgePt);
+      }
+    }
+    requestAnimationFrame(edgeTick);
+  }
+  $('#cork').addEventListener('pointermove', (e) => {
+    if (!pull) return;
+    if (!pull.moved && Math.hypot(e.clientX - pull.sx, e.clientY - pull.sy) < 6)
+      return;
+    edgeWatch(e);
+    pullTo(e);
+  });
+  function pullTo(e) {
+    if (!pull.moved) {
+      pull.moved = true;
+      selLink = null;
+      drawLinks();
+      const s = $('#cork').querySelector(`.it[data-id="${pull.from}"]`);
+      if (s) s.classList.add('linksrc');
+    }
+    const a = anchor(pull.from),
+      p = boardPt(e);
+    if (!a) return;
+    let tmp = document.getElementById('pullStr');
+    if (!tmp) {
+      tmp = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      tmp.id = 'pullStr';
+      tmp.setAttribute('class', 'line pull');
+      $('#pullLayer').appendChild(tmp);
+    }
+    tmp.setAttribute('d', `M${a.x},${a.y} L${p.x},${p.y}`);
+    const over = itemAt(e);
+    document
+      .querySelectorAll('#cork .linktarget')
+      .forEach((x) => x !== over && x.classList.remove('linktarget'));
+    if (over && over.dataset.id !== pull.from) over.classList.add('linktarget');
+  }
+  $('#cork').addEventListener('pointerup', (e) => {
+    if (!pull) return;
+    const { from, moved } = pull,
+      over = itemAt(e);
+    clearPull();
+    swallowClick = true;
+    if (!moved) return startLinkMode(from); // a tap: pick the other end next
+    if (over && over.dataset.id !== from) addLink(from, over.dataset.id);
+  });
+  $('#cork').addEventListener('pointercancel', () => {
+    if (pull) clearPull();
+  });
   $('#cork').addEventListener('pointerdown', (e) => {
     const g = e.target.closest('.grip');
     if (!g || e.target.closest('button')) return;
@@ -1170,24 +1417,47 @@
     if (!it) return;
     it.z = topZ() + 1;
     el.style.zIndex = it.z;
-    drag = { el, it, sx: e.clientX, sy: e.clientY, ox: it.x, oy: it.y };
+    const w = $('#corkWrap');
+    drag = {
+      el,
+      it,
+      sx: e.clientX,
+      sy: e.clientY,
+      ox: it.x,
+      oy: it.y,
+      sl: w.scrollLeft,
+      st: w.scrollTop,
+    };
     el.classList.add('dragging');
     g.setPointerCapture(e.pointerId);
     e.preventDefault();
   });
   $('#cork').addEventListener('pointermove', (e) => {
-    if (!drag) return;
+    if (drag) {
+      edgeWatch(e);
+      dragTo(e);
+    }
+  });
+  function dragTo(e) {
     const z = S.zoom,
-      d = drag;
+      d = drag,
+      w = $('#corkWrap');
     d.it.x = Math.round(
-      Math.min(CW - 80, Math.max(0, d.ox + (e.clientX - d.sx) / z)),
+      Math.min(
+        CW - 80,
+        Math.max(0, d.ox + (e.clientX - d.sx + w.scrollLeft - d.sl) / z),
+      ),
     );
     d.it.y = Math.round(
-      Math.min(CH - 60, Math.max(0, d.oy + (e.clientY - d.sy) / z)),
+      Math.min(
+        CH - 60,
+        Math.max(0, d.oy + (e.clientY - d.sy + w.scrollTop - d.st) / z),
+      ),
     );
     d.el.style.left = d.it.x + 'px';
     d.el.style.top = d.it.y + 'px';
-  });
+    drawLinks();
+  }
   const noteSize = (e) => {
     const ta = e.target;
     if (ta.tagName !== 'TEXTAREA' || !ta.dataset.note) return;
@@ -1196,6 +1466,7 @@
       it.w = ta.offsetWidth;
       it.h = ta.offsetHeight;
       save();
+      drawLinks();
     }
   };
   $('#cork').addEventListener('pointerup', noteSize);
@@ -1526,6 +1797,17 @@
     if (introFrom && introFrom.focus) introFrom.focus();
   }
   $('#aboutBtn').addEventListener('click', showIntro);
+  {
+    // build stamp from version.js (written by tools/stamp-version.sh during the Vercel build)
+    const B = window.CJ_BUILD || {},
+      sha = String(B.sha || ''),
+      short = esc(sha.slice(0, 7));
+    $('#buildInfo').innerHTML = !sha
+      ? 'Development build'
+      : /^https:\/\/github\.com\//.test(B.repo || '')
+        ? `Build <a href="${esc(B.repo)}/commit/${esc(sha)}" target="_blank" rel="noopener">${short}</a>`
+        : `Build ${short}`;
+  }
   $('#introGo').addEventListener('click', hideIntro);
   $('#intro').addEventListener('click', (e) => {
     if (e.target.id === 'intro') hideIntro();
@@ -1548,6 +1830,31 @@
   $('#searchX').addEventListener('click', () => showSearch(false));
   $('#q').addEventListener('keydown', (e) => {
     if (e.key === 'Escape') showSearch(false);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (!$('#reader').hidden || !$('#modal').hidden) return;
+    if (e.key === 'Escape' && pull) {
+      clearPull();
+      swallowClick = true;
+      return;
+    } // also ignore the release that follows
+    if (e.key === 'Escape' && linkFrom) {
+      endLinkMode();
+      return;
+    }
+    if (e.key === 'Escape' && selLink) {
+      selLink = null;
+      drawLinks();
+      return;
+    }
+    if (
+      (e.key === 'Delete' || e.key === 'Backspace') &&
+      selLink &&
+      !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)
+    ) {
+      e.preventDefault();
+      removeLink(selLink);
+    }
   });
   document.addEventListener('keydown', (e) => {
     if (
@@ -1576,6 +1883,16 @@
       if (!$('#dict').hidden) closeDict();
       else if ($('#hlPop')) closePop(true);
       else closeReader();
+    } else if (
+      (e.key === 'q' || e.key === 'Q') &&
+      !typing &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.altKey &&
+      selInPage()
+    ) {
+      e.preventDefault();
+      quoteSelection();
     } else if (
       (e.key === 'd' || e.key === 'D') &&
       !typing &&
@@ -1616,6 +1933,10 @@
     }
     if (!$('#dict').hidden) {
       closeDict();
+      return true;
+    }
+    if (linkFrom) {
+      endLinkMode();
       return true;
     }
     if (!$('#modal').hidden) {
