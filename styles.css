@@ -283,3 +283,31 @@ mark.hn{border-bottom:2px dotted #b3261e}
 .intro .fine{font-size:13px;color:#6b5636;margin:0}
 @media(max-width:600px){.intro{padding:16px;font-size:14px}.intro h3{font-size:21px}.intro .acts{flex-wrap:wrap;justify-content:flex-end}}
 @media(max-width:899px){#aboutBtn{order:-1;width:36px;height:36px;margin-left:auto}}
+
+/* dictionary panel */
+.lkb{background:#efe5cd!important;color:var(--ink)!important;border-color:#c8b48e!important}
+.lkb kbd{font:12px "Courier Prime",monospace;border:1px solid #b9a47c;border-radius:3px;padding:0 4px;margin-left:6px;background:#fff}
+@media(pointer:coarse){.lkb kbd{display:none}}
+#defineBtn{background:none;border:1px solid #6b4d34;border-radius:6px;color:var(--soft);min-height:40px;padding:0 10px;font-size:14px}
+.dict{position:fixed;left:50%;bottom:0;transform:translateX(-50%);width:min(760px,100%);max-height:60vh;display:flex;flex-direction:column;background:var(--paper);color:var(--ink);border-top:3px solid var(--red);border-radius:8px 8px 0 0;box-shadow:0 -10px 40px #0008;z-index:35}
+.dhead{display:flex;gap:8px;align-items:center;padding:10px 12px;border-bottom:1px solid #d6c7a5}
+#dictF{flex:1;display:flex;gap:6px}
+#dictQ{flex:1;border:1px solid #c8b48e;background:#fff;border-radius:4px;padding:8px;font-size:16px;color:var(--ink);min-height:40px}
+.dhead .btn{background:var(--ink);color:var(--paper);border:0}
+#dictX{background:none;border:0;text-decoration:underline;font-size:14px;min-height:40px;padding:0 4px;color:#6b5636}
+.dto{margin:0;padding:6px 14px;font-size:13px;background:#fff3c4;border-bottom:1px solid #e0c56a}
+.dbody{overflow:auto;padding:4px 16px 16px;overscroll-behavior:contain}
+.dterm{font:400 24px "Special Elite",monospace;color:var(--red);margin:10px 0 4px}
+.dmsg{font-size:15px;margin:6px 0}
+.dpos{font-style:italic;font-weight:700;margin:12px 0 2px;font-size:15px}
+.ddefs{margin:0;padding-left:22px;display:grid;gap:6px;font-size:15px;line-height:1.5}
+.dex{font-style:italic;color:#6b5636;font-size:14px;margin-top:2px}
+.dlink{background:none;border:0;padding:0;font:inherit;color:#7a1712;text-decoration:underline dotted;cursor:pointer}
+.dsave{display:block;margin-top:2px;background:none;border:0;padding:2px 0;font-size:13px;color:var(--red);text-decoration:underline;cursor:pointer}
+.dsave:disabled{color:#5b7a3a;text-decoration:none}
+.dlang{margin-top:12px;font-size:15px}.dlang summary{cursor:pointer;font-weight:700;min-height:32px}
+.dlinks{display:flex;flex-wrap:wrap;gap:16px;margin-top:16px;padding-top:10px;border-top:1px dashed #c8b48e;font-size:14px}
+.dlinks a{color:var(--red)}
+.mnote span,.hnotes li{white-space:pre-wrap}
+.dmock{margin:0 0 6px;font-size:13px;color:#7a5b30;background:#f3e2b3;border:1px dashed #c8a35a;padding:4px 8px;display:inline-block}
+.dcredit{margin:14px 0 0;font-size:13px;color:#6b5636}.dcredit a{color:inherit}

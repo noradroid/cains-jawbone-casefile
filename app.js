@@ -439,7 +439,7 @@
     <header class="shead"><button class="navb" data-nav="-1" aria-label="Previous page">‹</button><h2>Page ${p}</h2><button class="navb" data-nav="1" aria-label="Next page">›</button>
       <span class="stamp" title="Your position in the sequence">#${pos}${S.sure[p] ? ' sure' : ''}</span><button class="close" data-close>Close</button></header>
     <div class="tbody"><div class="typed" id="typed">${body(PAGES[p - 1], searchRes && searchRes.r, p, true)}</div><aside class="margin" id="margin" aria-label="Highlight notes"></aside></div>
-    <div class="hlbar"><button class="btn hlb" id="hlBtn">Highlight selection <kbd>Enter</kbd></button>${(S.marks[p] || []).length ? `<button class="ul" id="hlClear">Clear highlights</button>` : ''}<span>Select words and press Enter (or the button), then add a note if you like. Tab to a highlight and press Enter, or click it, to edit or remove it.</span></div>
+    <div class="hlbar"><button class="btn hlb" id="hlBtn">Highlight selection <kbd>Enter</kbd></button><button class="btn lkb" id="lookBtn">Look up <kbd>D</kbd></button>${(S.marks[p] || []).length ? `<button class="ul" id="hlClear">Clear highlights</button>` : ''}<span>Select words and press Enter (or the button), then add a note if you like. Tab to a highlight and press Enter, or click it, to edit or remove it.</span></div>
     ${hlNotes(p)}
     <div class="meta">
       <div class="tags">${tags.map((t) => chip(t, 1)).join('')}<form id="tagF"><input id="tagIn" list="tagList" placeholder="Add a tag, press Enter" aria-label="Add tag"></form></div>
@@ -496,6 +496,16 @@
       return;
     }
     if (t.id === 'hlBtn') return addMark();
+    if (t.id === 'lookBtn') return lookSelection();
+    if (t.id === 'hlLook') {
+      const m = S.marks[cur][popK];
+      closePop();
+      return lookUp(PAGES[cur - 1].slice(m[0], m[1]), {
+        p: cur,
+        s: m[0],
+        e: m[1],
+      });
+    }
     if (t.id === 'hlClear') {
       const n = (S.marks[cur] || []).filter((m) => m[2]).length;
       modal({
@@ -594,15 +604,13 @@
       box.contains(s.getRangeAt(0).endContainer)
     );
   }
-  function addMark() {
-    if (!lastSel || lastSel.p !== cur || lastSel.e <= lastSel.s)
-      return toast('Select some words on the page first');
-    const t = PAGES[cur - 1];
-    let { s, e } = lastSel;
+  function addRange(p, s, e) {
+    // add a highlight on page p (merging overlaps); returns its index or -1
+    const t = PAGES[p - 1];
     while (s < e && /\s/.test(t[s])) s++;
     while (e > s && /\s/.test(t[e - 1])) e--;
-    if (e <= s) return;
-    const list = [...(S.marks[cur] || []), [s, e, '']].sort(
+    if (e <= s) return -1;
+    const list = [...(S.marks[p] || []), [s, e, '']].sort(
         (x, y) => x[0] - y[0],
       ),
       out = [];
@@ -613,16 +621,232 @@
         l[2] = [l[2], m[2]].filter(Boolean).join(' / ');
       } else out.push([m[0], m[1], m[2] || '']);
     }
-    S.marks[cur] = out;
+    S.marks[p] = out;
+    save();
+    return out.findIndex((m) => s >= m[0] && s < m[1]);
+  }
+  function addMark() {
+    if (!lastSel || lastSel.p !== cur || lastSel.e <= lastSel.s)
+      return toast('Select some words on the page first');
+    const k = addRange(cur, lastSel.s, lastSel.e);
+    if (k < 0) return;
     lastSel = null;
     getSelection().removeAllRanges();
-    save();
     renderReader();
-    openPop(
-      out.findIndex((m) => s >= m[0] && s < m[1]),
-      true,
-    );
+    openPop(k, true);
   }
+  function lookSelection() {
+    if (!lastSel || lastSel.p !== cur || lastSel.e <= lastSel.s)
+      return toast('Select a word or phrase on the page first');
+    const { s, e } = lastSel;
+    lookUp(PAGES[cur - 1].slice(s, e), { p: cur, s, e });
+  }
+
+  /* ---------- dictionary (Wiktionary REST API; needs a connection) ---------- */
+  const dictCache = new Map();
+  let dictCtx = null,
+    dictSeq = 0,
+    dictDefs = [];
+  // Rate limiting: after a 429 (or 503 "too busy"), pause all new requests until busyUntil.
+  // Retry-After is read when the server exposes it to the page; otherwise wait 60 s, doubling on repeats (max 10 min).
+  let busyUntil = 0,
+    busyWait = 60;
+  class Busy extends Error {}
+  const busyLeft = () =>
+    Math.max(0, Math.ceil((busyUntil - Date.now()) / 1000));
+  const cleanTerm = (s) =>
+    s
+      .replace(/[’‘]/g, "'")
+      .replace(/[“”"]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')
+      .slice(0, 80);
+  const wikiTitle = (t) => encodeURIComponent(t.replace(/ /g, '_'));
+  async function fetchDef(term) {
+    // exactly one request per uncached term, always lower-case
+    const t = term.toLowerCase();
+    if (dictCache.has(t)) {
+      const d = dictCache.get(t);
+      return d ? { t, d } : null;
+    }
+    if (busyLeft()) throw new Busy();
+    const r = await fetch(
+      `https://en.wiktionary.org/api/rest_v1/page/definition/${wikiTitle(t)}`,
+    );
+    if (r.status === 429 || r.status === 503) {
+      const ra = parseInt(r.headers.get('Retry-After') || '', 10);
+      busyUntil = Date.now() + 1000 * (ra > 0 ? ra : busyWait);
+      busyWait = Math.min(600, busyWait * 2);
+      throw new Busy();
+    }
+    busyWait = 60;
+    if (r.status === 404) {
+      dictCache.set(t, null);
+      return null;
+    }
+    if (!r.ok)
+      throw Object.assign(new Error('HTTP ' + r.status), { status: r.status });
+    const d = await r.json();
+    dictCache.set(t, d);
+    return { t, d };
+  }
+  function rich(html) {
+    // Wiktionary HTML -> escaped text; wiki links become in-panel lookups
+    const doc = new DOMParser().parseFromString(
+      `<body>${html}</body>`,
+      'text/html',
+    );
+    const walk = (n) =>
+      [...n.childNodes]
+        .map((c) => {
+          if (c.nodeType === 3) return esc(c.textContent);
+          if (
+            c.nodeType !== 1 ||
+            /^(SCRIPT|STYLE|TEMPLATE|NOSCRIPT)$/.test(c.tagName)
+          )
+            return '';
+          const href = c.tagName === 'A' ? c.getAttribute('href') || '' : '';
+          if (href.startsWith('/wiki/') || href.startsWith('./')) {
+            const target = decodeURIComponent(
+              href.replace(/^(\/wiki\/|\.\/)/, '').split('#')[0],
+            ).replace(/_/g, ' ');
+            if (target && !target.includes(':'))
+              return `<button class="dlink" data-look="${esc(target)}">${walk(c)}</button>`;
+          }
+          return walk(c);
+        })
+        .join('');
+    return walk(doc.body);
+  }
+  const plain = (html) => {
+    const b = new DOMParser().parseFromString(
+      `<body>${html}</body>`,
+      'text/html',
+    ).body;
+    b.querySelectorAll('script,style,template,noscript').forEach((x) =>
+      x.remove(),
+    );
+    return b.textContent.replace(/\s+/g, ' ').trim();
+  };
+  function renderDict(term, res, err) {
+    dictDefs = [];
+    let h = `<h3 class="dterm">${esc(res ? res.t : term)}</h3>`;
+    if (window.CJ_DICT_MOCK)
+      h += `<p class="dmock">Preview with sample data. Test responses: test 404, test 429, test 429 noheader, test 503, test 500, test offline.</p>`;
+    if (err === 'busy') {
+      const s = busyLeft();
+      h += `<p class="dmsg">The dictionary is busy right now. Try again in ${s > 90 ? `about ${Math.ceil(s / 60)} minutes` : `${s || 1} seconds`}.</p>`;
+    } else if (typeof err === 'number')
+      h += `<p class="dmsg">The dictionary is having trouble right now. Try again later.</p>`;
+    else if (err)
+      h += `<p class="dmsg">Couldn't reach the dictionary. Check your connection and try again.</p>`;
+    else if (!res)
+      h += `<p class="dmsg">No dictionary entry for “${esc(term)}”. It may be a name, a quotation or an allusion, so try the web.</p>`;
+    else {
+      const langs = Object.keys(res.d).sort(
+        (a, b) => (b === 'en') - (a === 'en'),
+      );
+      for (const l of langs) {
+        const entries = (res.d[l] || []).filter((en) =>
+          (en.definitions || []).some((d) => plain(d.definition || '')),
+        );
+        if (!entries.length) continue;
+        const other = l !== 'en';
+        if (other)
+          h += `<details class="dlang"><summary>${esc(entries[0].language || l)}</summary>`;
+        for (const en of entries) {
+          h += `<div class="dpos">${esc(en.partOfSpeech || '')}</div><ol class="ddefs">`;
+          for (const d of en.definitions) {
+            const txt = plain(d.definition || '');
+            if (!txt) continue;
+            dictDefs.push(`(${(en.partOfSpeech || '').toLowerCase()}) ${txt}`);
+            h += `<li><span>${rich(d.definition)}</span>${(d.examples || [])
+              .slice(0, 1)
+              .map((x) => `<div class="dex">${rich(x)}</div>`)
+              .join(
+                '',
+              )}${dictCtx ? `<button class="dsave" data-i="${dictDefs.length - 1}">Add to note</button>` : ''}</li>`;
+          }
+          h += '</ol>';
+        }
+        if (other) h += '</details>';
+      }
+    }
+    const q = res ? res.t : term;
+    if (res)
+      h += `<p class="dcredit">Source: <a href="https://en.wiktionary.org/wiki/${wikiTitle(q)}" target="_blank" rel="noopener">Wiktionary</a>, <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a></p>`;
+    h += `<div class="dlinks">${res ? `<a href="https://en.wiktionary.org/wiki/${wikiTitle(q)}" target="_blank" rel="noopener">Full entry</a>` : ''}<a href="https://www.google.com/search?q=${encodeURIComponent(term)}" target="_blank" rel="noopener">Search the web</a></div>`;
+    $('#dictBody').innerHTML = h;
+    $('#dictBody').scrollTop = 0;
+  }
+  async function lookUp(raw, ctx) {
+    if (ctx !== undefined) dictCtx = ctx;
+    const term = cleanTerm(raw || '');
+    $('#dict').hidden = false;
+    $('#dictQ').value = term;
+    const to = $('#dictTo');
+    to.hidden = !dictCtx;
+    if (dictCtx)
+      to.textContent = `Definitions you add go to the note on “${cleanTerm(PAGES[dictCtx.p - 1].slice(dictCtx.s, dictCtx.e))}”, page ${dictCtx.p}.`;
+    if (!term) {
+      $('#dictBody').innerHTML = '<p class="dmsg">Type a word or phrase.</p>';
+      $('#dictQ').focus();
+      return;
+    }
+    $('#dictBody').innerHTML =
+      `<h3 class="dterm">${esc(term)}</h3><p class="dmsg">Looking up…</p>`;
+    const my = ++dictSeq;
+    let res = null,
+      err = false;
+    try {
+      res = await fetchDef(term);
+    } catch (e) {
+      err = e instanceof Busy ? 'busy' : e.status || true;
+    }
+    if (my === dictSeq) renderDict(term, res, err);
+  }
+  function closeDict() {
+    $('#dict').hidden = true;
+    dictCtx = null;
+    dictSeq++;
+  }
+  function saveDef(i) {
+    const c = dictCtx,
+      text = dictDefs[i];
+    if (!c || !text) return;
+    let k = (S.marks[c.p] || []).findIndex((m) => c.s >= m[0] && c.s < m[1]);
+    if (k < 0) k = addRange(c.p, c.s, c.e);
+    if (k < 0) return;
+    const m = S.marks[c.p][k];
+    m[2] = m[2] ? m[2] + '\n' + text : text;
+    save();
+    if (cur === c.p && !$('#reader').hidden) renderReader();
+    toast('Added to the highlight note');
+  }
+  $('#dict').addEventListener('click', (e) => {
+    const t = e.target;
+    if (t.id === 'dictX') return closeDict();
+    const l = t.closest('[data-look]');
+    if (l) return lookUp(l.dataset.look);
+    const s = t.closest('.dsave');
+    if (s) {
+      saveDef(+s.dataset.i);
+      s.textContent = 'Added';
+      s.disabled = true;
+    }
+  });
+  $('#dictF').addEventListener('submit', (e) => {
+    e.preventDefault();
+    lookUp($('#dictQ').value);
+  });
+  $('#dict').addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      e.stopPropagation();
+      closeDict();
+    }
+  });
+  $('#defineBtn').addEventListener('click', () => lookUp($('#q').value, null));
   function hlNotes(p) {
     const t = PAGES[p - 1],
       m = (S.marks[p] || []).map((x, k) => [x, k]).filter(([x]) => x[2]);
@@ -643,7 +867,7 @@
     const pop = document.createElement('div');
     pop.id = 'hlPop';
     pop.className = 'hlpop';
-    pop.innerHTML = `<div class="q">“${esc(PAGES[cur - 1].slice(m[0], m[1]))}”</div><textarea id="hlNote" rows="3" placeholder="Note, e.g. a definition or who this refers to" aria-label="Highlight note">${esc(m[2] || '')}</textarea><div class="acts"><button class="ul" id="hlDel">Remove highlight</button><button class="btn" id="hlDone">Done</button></div>`;
+    pop.innerHTML = `<div class="q">“${esc(PAGES[cur - 1].slice(m[0], m[1]))}”</div><textarea id="hlNote" rows="3" placeholder="Note, e.g. a definition or who this refers to" aria-label="Highlight note">${esc(m[2] || '')}</textarea><div class="acts"><button class="ul" id="hlDel">Remove highlight</button><button class="ul" id="hlLook">Look up</button><button class="btn" id="hlDone">Done</button></div>`;
     sh.querySelector('.tbody').after(pop);
     const w = pop.offsetWidth;
     pop.style.top = r.bottom - sr.top + 8 + 'px';
@@ -1228,7 +1452,8 @@
     const p = modal({ title: 'Save & load', extra, ok: 'Done' });
     $('#mCopy').onclick = async () => {
       try {
-        await navigator.clipboard.writeText($('#mJson').value);
+        if (window.CJAndroid) CJAndroid.copy($('#mJson').value);
+        else await navigator.clipboard.writeText($('#mJson').value);
         toast('Copied');
       } catch (e) {
         $('#mJson').select();
@@ -1348,8 +1573,19 @@
     const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
     const a = document.activeElement;
     if (e.key === 'Escape') {
-      if ($('#hlPop')) closePop(true);
+      if (!$('#dict').hidden) closeDict();
+      else if ($('#hlPop')) closePop(true);
       else closeReader();
+    } else if (
+      (e.key === 'd' || e.key === 'D') &&
+      !typing &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.altKey &&
+      selInPage()
+    ) {
+      e.preventDefault();
+      lookSelection();
     } else if (e.key === 'Enter' && !typing && !e.shiftKey && selInPage()) {
       e.preventDefault();
       addMark();
@@ -1369,6 +1605,43 @@
   $('#whole').checked = !!S.whole;
   refreshAll();
   if (!S.introSeen) showIntro();
+
+  // Hooks for the Android app shell (harmless in a browser).
+  window.cjFlush = flush;
+  window.cjBack = () => {
+    // returns true if the back press was handled in-app
+    if (!$('#intro').hidden) {
+      hideIntro();
+      return true;
+    }
+    if (!$('#dict').hidden) {
+      closeDict();
+      return true;
+    }
+    if (!$('#modal').hidden) {
+      const c = $('#dlg [data-m="0"]');
+      if (c) c.click();
+      else $('#modal').hidden = true;
+      return true;
+    }
+    if ($('#hlPop')) {
+      closePop();
+      return true;
+    }
+    if (!$('#reader').hidden) {
+      closeReader();
+      return true;
+    }
+    if (!$('#searchF').hidden) {
+      showSearch(false);
+      return true;
+    }
+    if (S.view !== 'board') {
+      setView('board');
+      return true;
+    }
+    return false;
+  };
   if (S.q) {
     $('#searchF').hidden = false;
     $('#searchBtn').setAttribute('aria-expanded', true);
