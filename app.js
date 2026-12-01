@@ -422,7 +422,62 @@
     $('#reader').hidden = false;
     renderFolders();
   }
+  // Floating toolbar under selected page text (phones put their own copy menu above it).
+  let selBarT = 0,
+    selBarHold = false;
+  function selBarSoon() {
+    cancelAnimationFrame(selBarT);
+    selBarT = requestAnimationFrame(placeSelBar);
+  }
+  function placeSelBar() {
+    const bar = $('#selBar');
+    if (selBarHold) return;
+    if ($('#reader').hidden || $('#hlPop') || !selInPage()) {
+      bar.hidden = true;
+      return;
+    }
+    const rects = [...getSelection().getRangeAt(0).getClientRects()].filter(
+      (r) => r.width || r.height,
+    );
+    if (!rects.length) {
+      bar.hidden = true;
+      return;
+    }
+    const first = rects[0],
+      last = rects[rects.length - 1];
+    bar.hidden = false;
+    const w = bar.offsetWidth,
+      h = bar.offsetHeight;
+    let top = last.bottom + 12;
+    if (top + h > innerHeight - 8) top = Math.max(8, first.top - h - 12);
+    const cx = (last.left + last.right) / 2;
+    bar.style.left =
+      Math.max(8, Math.min(innerWidth - w - 8, cx - w / 2)) + 'px';
+    bar.style.top = top + 'px';
+  }
+  // keep the selection (desktop) and keep the bar in place until the tap's click lands (touch)
+  $('#selBar').addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    selBarHold = true;
+  });
+  $('#selBar').addEventListener('click', (e) => {
+    selBarHold = false;
+    const b = e.target.closest('[data-sel]');
+    $('#selBar').hidden = true;
+    if (!b) return;
+    const act = b.dataset.sel;
+    if (act === 'hl') return addMark();
+    if (act === 'look') lookSelection();
+    else quoteSelection();
+    getSelection().removeAllRanges();
+  });
+  addEventListener('pointerup', () => {
+    if (selBarHold) setTimeout(() => (selBarHold = false), 400);
+  });
+  $('#reader').addEventListener('scroll', selBarSoon);
+  addEventListener('resize', selBarSoon);
   function closeReader() {
+    $('#selBar').hidden = true;
     $('#reader').hidden = true;
     cur = null;
     refresh();
@@ -439,7 +494,7 @@
     <header class="shead"><button class="navb" data-nav="-1" aria-label="Previous page">‹</button><h2>Page ${p}</h2><button class="navb" data-nav="1" aria-label="Next page">›</button>
       <span class="stamp" title="Your position in the sequence">#${pos}${S.sure[p] ? ' sure' : ''}</span><button class="close" data-close>Close</button></header>
     <div class="tbody"><div class="typed" id="typed">${body(PAGES[p - 1], searchRes && searchRes.r, p, true)}</div><aside class="margin" id="margin" aria-label="Highlight notes"></aside></div>
-    <div class="hlbar"><button class="btn hlb" id="hlBtn">Highlight selection <kbd>Enter</kbd></button><button class="btn lkb" id="lookBtn">Look up <kbd>D</kbd></button><button class="btn lkb" id="quoteBtn">Pin quote <kbd>Q</kbd></button>${(S.marks[p] || []).length ? `<button class="ul" id="hlClear">Clear highlights</button>` : ''}<span>Select words and press Enter (or the button), then add a note if you like. Tab to a highlight and press Enter, or click it, to edit or remove it.</span></div>
+    <div class="hlbar"><span>Select words to highlight them, look them up or pin a quote. Tap a highlight to edit it.</span><span class="keys">Keys: <kbd>Enter</kbd> highlight, <kbd>D</kbd> look up, <kbd>Q</kbd> pin quote.</span>${(S.marks[p] || []).length ? `<button class="ul" id="hlClear">Clear highlights</button>` : ''}</div>
     ${hlNotes(p)}
     <div class="meta">
       <div class="tags">${tags.map((t) => chip(t, 1)).join('')}<form id="tagF"><input id="tagIn" list="tagList" placeholder="Add a tag, press Enter" aria-label="Add tag"></form></div>
@@ -469,12 +524,7 @@
   }
   $('#sheet').addEventListener('click', (e) => {
     const t = e.target;
-    if (
-      $('#hlPop') &&
-      !t.closest('#hlPop') &&
-      !t.closest('mark.hl, [data-hl]') &&
-      t.id !== 'hlBtn'
-    )
+    if ($('#hlPop') && !t.closest('#hlPop') && !t.closest('mark.hl, [data-hl]'))
       closePop();
     if (t.closest('[data-close]')) return closeReader();
     const n = t.closest('[data-nav]');
@@ -495,9 +545,6 @@
       renderFolders();
       return;
     }
-    if (t.id === 'hlBtn') return addMark();
-    if (t.id === 'lookBtn') return lookSelection();
-    if (t.id === 'quoteBtn') return quoteSelection();
     if (t.id === 'hlQuote') {
       const m = S.marks[cur][popK];
       return pinQuote(cur, m[0], m[1]);
@@ -586,6 +633,7 @@
   // highlights: remember the last selection inside the page text (taps on mobile can clear it before the button fires)
   let lastSel = null;
   document.addEventListener('selectionchange', () => {
+    selBarSoon();
     const s = getSelection(),
       box = document.getElementById('typed');
     if (!box || !s.rangeCount || s.isCollapsed) return;
@@ -965,9 +1013,6 @@
       v ? (S.notes[cur] = v) : delete S.notes[cur];
       save();
     }
-  });
-  $('#sheet').addEventListener('pointerdown', (e) => {
-    if (e.target.id === 'hlBtn') e.preventDefault();
   });
   $('#reader').addEventListener('click', (e) => {
     if (e.target.id === 'reader') closeReader();

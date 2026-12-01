@@ -205,8 +205,9 @@ mark.hn{border-bottom:2px dotted #b3261e}
 .tags input{border:1px solid #c8b48e;background:#fff;border-radius:4px;padding:6px 8px;font-size:16px;width:180px;color:var(--ink)}
 .meta label{display:grid;gap:4px;font-size:13px}
 .meta textarea{border:1px solid #c8b48e;background:#fffdf6;border-radius:4px;padding:8px;font-size:16px;color:var(--ink)}
+.hlbar kbd{font:12px "Courier Prime",monospace;border:1px solid #b9a47c;border-radius:3px;padding:0 4px;background:#fff}
+@media(pointer:coarse){.hlbar .keys{display:none}}
 .hlbar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;padding:0 clamp(16px,5vw,44px) 12px;font-size:13px;color:#6b5636}
-.hlb{background:#ffe066!important;color:var(--ink)!important;border-color:#d4b23a!important}
 .links{display:grid;gap:6px;font-size:14px}
 .links form{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .links input{width:70px;border:1px solid #c8b48e;background:#fff;border-radius:4px;padding:6px;font-size:16px;color:var(--ink)}
@@ -267,8 +268,6 @@ mark.hn{border-bottom:2px dotted #b3261e}
 
 /* keyboard */
 #typed mark[tabindex]:focus-visible{outline:2px solid var(--red);outline-offset:2px}
-.hlb kbd{font:12px "Courier Prime",monospace;border:1px solid #b39424;border-radius:3px;padding:0 4px;margin-left:6px;background:#fff5c2}
-@media(pointer:coarse){.hlb kbd{display:none}}
 
 /* first-visit intro */
 #aboutBtn{background:none;border:1px solid #6b4d34;border-radius:50%;width:38px;height:38px;color:var(--soft);font:400 18px "Special Elite",monospace;flex:none}
@@ -286,9 +285,6 @@ mark.hn{border-bottom:2px dotted #b3261e}
 @media(max-width:899px){#aboutBtn{order:-1;width:36px;height:36px;margin-left:auto}}
 
 /* dictionary panel */
-.lkb{background:#efe5cd!important;color:var(--ink)!important;border-color:#c8b48e!important}
-.lkb kbd{font:12px "Courier Prime",monospace;border:1px solid #b9a47c;border-radius:3px;padding:0 4px;margin-left:6px;background:#fff}
-@media(pointer:coarse){.lkb kbd{display:none}}
 #defineBtn{background:none;border:1px solid #6b4d34;border-radius:6px;color:var(--soft);min-height:40px;padding:0 10px;font-size:14px}
 .dict{position:fixed;left:50%;bottom:0;transform:translateX(-50%);width:min(760px,100%);max-height:60vh;display:flex;flex-direction:column;background:var(--paper);color:var(--ink);border-top:3px solid var(--red);border-radius:8px 8px 0 0;box-shadow:0 -10px 40px #0008;z-index:35}
 .dhead{display:flex;gap:8px;align-items:center;padding:10px 12px;border-bottom:1px solid #d6c7a5}
@@ -336,3 +332,8 @@ mark.hn{border-bottom:2px dotted #b3261e}
 @media(pointer:coarse){.grip .tack{width:36px;height:36px;margin-left:-18px;top:-17px}.grip .tack::before{inset:9px}}
 @media(prefers-reduced-motion:reduce){.grip .tack::before{transition:none}}
 .strings.pulllayer{z-index:99998}
+.selbar{position:fixed;z-index:30;display:flex;background:var(--ink);border-radius:8px;box-shadow:0 6px 18px #0007;padding:3px}
+.selbar button{background:none;border:0;color:var(--paper);font-size:15px;padding:8px 12px;min-height:44px;white-space:nowrap}
+.selbar button+button{border-left:1px solid #5a4636}
+.selbar button:hover,.selbar button:focus-visible{background:#3d2e22}
+.selbar [data-sel=hl]{color:#ffe066}
