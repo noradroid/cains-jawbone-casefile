@@ -1,4 +1,4 @@
-// Cain's Jawbone case file: all state lives in localStorage (key cj-casefile-v1).
+// Cain's Jawbone case file: state lives in localStorage (key cj-casefile-v1), synced to Supabase (cains.casefiles) when signed in.
 (async () => {
   let PAGES;
   try {
@@ -59,11 +59,30 @@
   try {
     S = JSON.parse(localStorage.getItem(KEY));
   } catch (e) {}
-  S = valid(S) ? Object.assign(fresh(), S) : fresh();
-  if (S.active >= S.boards.length) S.active = 0;
-  if (!S.next || typeof S.next !== 'object') S.next = {};
-  if (!Array.isArray(S.folders)) S.folders = [];
-  if (!S.marks || typeof S.marks !== 'object') S.marks = {};
+  const adopt = (s) => {
+    s = valid(s) ? Object.assign(fresh(), s) : fresh();
+    if (s.active >= s.boards.length) s.active = 0;
+    if (!s.next || typeof s.next !== 'object') s.next = {};
+    if (!Array.isArray(s.folders)) s.folders = [];
+    if (!s.marks || typeof s.marks !== 'object') s.marks = {};
+    return s;
+  };
+  S = adopt(S);
+  // Supabase sign-in and cloud sync; declared here because save() uses them
+  const CFG = window.CJ_CONFIG || {},
+    SYNC_KEY = 'cj-sync-v1';
+  let sb = null,
+    user = null,
+    pushT = null,
+    pushing = false,
+    applying = false,
+    paused = false,
+    syncErr = false,
+    edits = 0,
+    meta = {}; // { uid, at: cloud updated_at last seen, dirty: local edits not yet uploaded }
+  try {
+    meta = JSON.parse(localStorage.getItem(SYNC_KEY)) || {};
+  } catch (e) {}
   let saveT;
   const flush = () => {
     clearTimeout(saveT);
@@ -76,6 +95,7 @@
     clearTimeout(saveT);
     saveT = setTimeout(flush, 250);
     renderStats();
+    cloudQueue();
   };
   addEventListener('pagehide', flush);
   document.addEventListener('visibilitychange', () => {
@@ -1813,10 +1833,141 @@
     await p;
   }
 
+  /* ---------- cloud sync (cains.casefiles: user_id, data, created_at, updated_at) ---------- */
+  const putMeta = () => {
+    try {
+      localStorage.setItem(SYNC_KEY, JSON.stringify(meta));
+    } catch (e) {}
+  };
+  const hasWork = (s) =>
+    ['tags', 'notes', 'read', 'sure', 'next', 'marks'].some(
+      (k) => Object.keys(s[k] || {}).length,
+    ) ||
+    s.folders.length > 0 ||
+    !!s.caseNotes ||
+    s.boards.length > 1 ||
+    s.boards.some((b) => b.items.length) ||
+    s.ledger.some((l) => l.v || l.m || l.p || l.n) ||
+    s.order.some((p, i) => p !== i + 1);
+  function cloudQueue() {
+    if (applying) return;
+    edits++;
+    if (!meta.dirty) {
+      meta.dirty = true;
+      putMeta();
+    }
+    if (!user || paused) return;
+    clearTimeout(pushT);
+    pushT = setTimeout(push, 2000);
+  }
+  async function push() {
+    clearTimeout(pushT);
+    if (!user || paused) return;
+    if (pushing) {
+      pushT = setTimeout(push, 1000);
+      return;
+    }
+    pushing = true;
+    flush();
+    const snap = edits,
+      data = JSON.parse(JSON.stringify(S)),
+      uid = user.id;
+    let moved = false;
+    try {
+      // update only if the cloud copy is still the one we last saw; otherwise another device saved
+      const q =
+        meta.uid === uid && meta.at
+          ? sb
+              .from('casefiles')
+              .update({ data })
+              .eq('user_id', uid)
+              .eq('updated_at', meta.at)
+          : sb.from('casefiles').insert({ user_id: uid, data });
+      const { data: rows, error } = await q.select('updated_at');
+      if (error && error.code !== '23505') throw error;
+      if (!rows || !rows.length) moved = true;
+      else {
+        meta = { uid, at: rows[0].updated_at, dirty: edits !== snap };
+        putMeta();
+        syncErr = false;
+        if (meta.dirty) pushT = setTimeout(push, 2000);
+      }
+    } catch (e) {
+      console.warn('cloud save failed', e);
+      syncErr = true;
+      pushT = setTimeout(push, 30000);
+    }
+    pushing = false;
+    if (moved) reconcile();
+  }
+  function applyRemote(row) {
+    applying = true;
+    S = adopt(row.data);
+    openF.clear();
+    S.open.forEach((k) => openF.add(k));
+    flush();
+    refreshAll();
+    applying = false;
+    meta = { uid: user.id, at: row.updated_at, dirty: false };
+    putMeta();
+  }
+  async function reconcile() {
+    if (!user || pushing || paused) return;
+    const uid = user.id;
+    const { data: row, error } = await sb
+      .from('casefiles')
+      .select('data, updated_at')
+      .eq('user_id', uid)
+      .maybeSingle();
+    if (!user || user.id !== uid) return;
+    if (error) {
+      console.warn('cloud load failed', error);
+      syncErr = true;
+      return;
+    }
+    syncErr = false;
+    const mine = meta.uid === uid;
+    if (!row || !valid(row.data)) {
+      // nothing usable in the cloud yet: upload this device's copy
+      meta = { uid, at: row ? row.updated_at : null, dirty: true };
+      putMeta();
+      return push();
+    }
+    if (mine && row.updated_at === meta.at) {
+      if (meta.dirty) push();
+      return;
+    }
+    if (!hasWork(S) || (mine && !meta.dirty)) {
+      applyRemote(row);
+      if (!mine) toast('Loaded your case from the cloud');
+      return;
+    }
+    paused = true;
+    if (!$('#modal').hidden)
+      return toast('Sync paused. Open Account to choose a copy.');
+    const r = await modal({
+      title: 'Two versions of your case',
+      text: 'This device has work that isn’t in your cloud copy, and the cloud copy is different. Which one should be kept? The other is replaced.',
+      left: `<button class="btn" data-m="keep" style="margin-right:auto">Keep this device’s</button>`,
+      ok: 'Use cloud copy',
+      cancel: 'Decide later',
+    });
+    if (!user || user.id !== uid) return;
+    paused = false;
+    if (r === true) {
+      applyRemote(row);
+      toast('Loaded your case from the cloud');
+    } else if (r === 'keep') {
+      meta = { uid, at: row.updated_at, dirty: true };
+      putMeta();
+      push();
+    } else {
+      paused = true;
+      toast('Sync paused. Open Account to choose a copy.');
+    }
+  }
+
   /* ---------- sign in (Supabase auth) ---------- */
-  const CFG = window.CJ_CONFIG || {};
-  let sb = null,
-    user = null;
   const provLabel = (p) =>
     ({
       github: 'GitHub',
@@ -1838,6 +1989,10 @@
     if (error) toast('Sign-in failed: ' + error.message);
   }
   async function accountDialog() {
+    if (user && paused) {
+      paused = false;
+      return reconcile();
+    }
     if (!user) {
       const provs = Array.isArray(CFG.providers) ? CFG.providers : ['google'];
       if (provs.length === 1) return signIn(provs[0]);
@@ -1858,13 +2013,18 @@
     }
     const r = await modal({
       title: 'Account',
-      text: `Signed in as ${user.email || 'you'}. Your case file is synced to the cloud (pending).`,
+      text: `Signed in as ${user.email || 'you'}. ${
+        syncErr
+          ? 'Couldn’t reach the cloud. Your case is saved in this browser and will sync when it can.'
+          : 'Your case file is synced to the cloud.'
+      }`,
       left: `<button class="btn" data-m="delete" style="margin-right:auto">Delete account</button>`,
       ok: 'Sign out',
       cancel: 'Close',
     });
     if (r === 'delete') return deleteAccount();
     if (!r) return;
+    if (meta.dirty) await push();
     const { error } = await sb.auth.signOut();
     toast(error ? 'Sign-out failed: ' + error.message : 'Signed out');
   }
@@ -1881,6 +2041,8 @@
     });
     if (error) return toast('Couldn’t delete the account. Try again later.');
     await sb.auth.signOut({ scope: 'local' });
+    meta = { dirty: true };
+    putMeta();
     toast('Account deleted');
   }
   function loadScript(src) {
@@ -1903,13 +2065,27 @@
     }
     sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey, {
       auth: { flowType: 'pkce' },
+      db: { schema: 'cains' },
     });
     $('#acctBtn').hidden = false;
     $('#acctBtn').addEventListener('click', accountDialog);
     renderAcct();
+    $('#intro .fine').textContent =
+      'Saved in this browser. Sign in to sync it across your devices.';
     sb.auth.onAuthStateChange((ev, session) => {
-      user = session ? session.user : null;
+      const u = session ? session.user : null;
+      if ((u && u.id) === (user && user.id)) return;
+      user = u;
+      clearTimeout(pushT);
+      paused = syncErr = false;
       renderAcct();
+      if (user) setTimeout(reconcile); // don't await Supabase calls inside this callback
+    });
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && user) reconcile();
+    });
+    addEventListener('online', () => {
+      if (user && meta.dirty) push();
     });
   }
   initAuth();
