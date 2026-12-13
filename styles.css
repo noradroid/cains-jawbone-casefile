@@ -224,6 +224,7 @@ mark.hn{border-bottom:2px dotted #b3261e}
 .dlg .acts{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end;margin-top:14px}
 .dlg .btn{background:#ede2c8;color:var(--ink);border-color:#c8b48e}
 .dlg .btn.red{background:var(--red);color:#fff}
+#gsiBtn{color-scheme:light}
 #toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--paper);border:1px solid #6b4d34;padding:10px 16px;border-radius:6px;z-index:40;font-size:14px;box-shadow:0 6px 20px #0008}
 
 /* desktop: slightly larger type */

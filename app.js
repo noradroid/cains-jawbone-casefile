@@ -188,7 +188,7 @@
     return new Promise((res) => {
       $('#dlg').innerHTML =
         `<h3>${esc(title)}</h3>${text ? `<p>${esc(text)}</p>` : ''}${input !== undefined ? `<input id="mIn" value="${esc(input)}">` : ''}${extra}
-      <div class="acts">${left}<button class="btn" data-m="0">${esc(cancel)}</button><button class="btn ${danger ? 'red' : 'red'}" data-m="1">${esc(ok)}</button></div>`;
+      <div class="acts">${left}<button class="btn" data-m="0">${esc(cancel)}</button>${ok ? `<button class="btn ${danger ? 'red' : 'red'}" data-m="1">${esc(ok)}</button>` : ''}</div>`;
       $('#modal').hidden = false;
       const inp = $('#mIn');
       if (inp) {
@@ -2048,7 +2048,8 @@
               : `<button class="btn" data-prov="${esc(p)}">Continue with ${esc(provLabel(p))}</button>`,
           )
           .join('')}</div>`,
-        ok: 'Close',
+        ok: null,
+        cancel: 'Close',
       });
       $('#dlg')
         .querySelectorAll('[data-prov]')
