@@ -11,3 +11,17 @@ if [ "${VERCEL_GIT_PROVIDER:-}" = "github" ] && [ -n "${VERCEL_GIT_REPO_OWNER:-}
 fi
 printf "window.CJ_BUILD = {\r\n  sha: '%s',\r\n  repo: '%s',\r\n};\r\n" "$sha" "$repo" > version.js
 echo "version.js: ${sha:-no commit}"
+
+# Writes config.js (Supabase sign-in) from env vars, or from .env when present.
+# Leave SUPABASE_URL unset to build without sign-in.
+if [ -f .env ]; then
+  cr="$(printf '\r')"
+  while IFS='=' read -r k v || [ -n "$k" ]; do
+    v="${v%"$cr"}"; v="${v#[\"\']}"; v="${v%[\"\']}"
+    case "$k" in SUPABASE_URL|SUPABASE_ANON_KEY|SUPABASE_PROVIDERS) export "$k=$v" ;; esac
+  done < .env
+fi
+providers="$(printf '%s' "${SUPABASE_PROVIDERS:-google}" | tr -d " '\"" | sed "s/[^,][^,]*/'&'/g; s/,/, /g")"
+printf "window.CJ_CONFIG = {\r\n  supabaseUrl: '%s',\r\n  supabaseAnonKey: '%s',\r\n  providers: [%s],\r\n};\r\n" \
+  "${SUPABASE_URL:-}" "${SUPABASE_ANON_KEY:-}" "$providers" > config.js
+echo "config.js: ${SUPABASE_URL:-sign-in off}"
