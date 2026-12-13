@@ -28,7 +28,7 @@ button{cursor:pointer}
 #tabs button[aria-current=true]{color:var(--paper);border-color:var(--red)}
 #aboutBtn{margin-left:auto}
 #searchBtn[aria-expanded=true]{background:var(--paper);color:var(--ink)}
-#searchBtn,#saveBtn{background:none;border:1px solid #6b4d34;border-radius:6px;padding:6px 10px;min-height:38px;font-size:14px;white-space:nowrap;color:var(--soft)}
+#searchBtn,#saveBtn,#acctBtn{background:none;border:1px solid #6b4d34;border-radius:6px;padding:6px 10px;min-height:38px;font-size:14px;white-space:nowrap;color:var(--soft)}
 #stats{font-size:13px;color:var(--muted);white-space:nowrap}
 
 /* layout */
@@ -52,7 +52,7 @@ body[data-view=board] #board,body[data-view=files] #board,body[data-view=seq] #s
   .top h1{font-size:21px}
   #stats{display:none}
   .top h1{flex:1}
-  #searchBtn{order:-1}#saveBtn{order:-1;margin-left:0}
+  #searchBtn{order:-1}#saveBtn,#acctBtn{order:-1;margin-left:0}
   .top h1{overflow:hidden;text-overflow:ellipsis}#saveBtn .long{display:none}.top h1 span{margin-left:4px}
   .top h1{order:-2}
 
@@ -231,7 +231,7 @@ mark.hn{border-bottom:2px dotted #b3261e}
   body{font-size:17px}
   .top h1{font-size:28px}
   #tabs button{font-size:17px}
-  #searchBtn,#saveBtn,#stats,.chk{font-size:15px}
+  #searchBtn,#saveBtn,#acctBtn,#stats,.chk{font-size:15px}
   .fname{font-size:19px}
   .fsub,.hint,.grp button,.fact button,.unf,.pin,.cfoot em{font-size:14px}
   .copen{font-size:15px;line-height:24px}

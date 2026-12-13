@@ -155,11 +155,20 @@
   }
 
   /* ---------- modal ---------- */
-  function modal({ title, text = '', input, ok = 'OK', danger, extra = '' }) {
+  function modal({
+    title,
+    text = '',
+    input,
+    ok = 'OK',
+    cancel = 'Cancel',
+    danger,
+    extra = '',
+    left = '',
+  }) {
     return new Promise((res) => {
       $('#dlg').innerHTML =
         `<h3>${esc(title)}</h3>${text ? `<p>${esc(text)}</p>` : ''}${input !== undefined ? `<input id="mIn" value="${esc(input)}">` : ''}${extra}
-      <div class="acts"><button class="btn" data-m="0">Cancel</button><button class="btn ${danger ? 'red' : 'red'}" data-m="1">${esc(ok)}</button></div>`;
+      <div class="acts">${left}<button class="btn" data-m="0">${esc(cancel)}</button><button class="btn ${danger ? 'red' : 'red'}" data-m="1">${esc(ok)}</button></div>`;
       $('#modal').hidden = false;
       const inp = $('#mIn');
       if (inp) {
@@ -175,7 +184,15 @@
       $('#dlg').onclick = (e) => {
         const b = e.target.closest('[data-m]');
         if (b)
-          done(b.dataset.m === '1' ? (inp ? inp.value.trim() : true) : null);
+          done(
+            b.dataset.m === '1'
+              ? inp
+                ? inp.value.trim()
+                : true
+              : b.dataset.m === '0'
+                ? null
+                : b.dataset.m,
+          );
       };
       $('#dlg').onkeydown = (e) => {
         if (e.key === 'Enter' && inp) done(inp.value.trim());
@@ -1795,6 +1812,107 @@
     };
     await p;
   }
+
+  /* ---------- sign in (Supabase auth) ---------- */
+  const CFG = window.CJ_CONFIG || {};
+  let sb = null,
+    user = null;
+  const provLabel = (p) =>
+    ({
+      github: 'GitHub',
+      gitlab: 'GitLab',
+      azure: 'Microsoft',
+      linkedin_oidc: 'LinkedIn',
+    })[p] || p.charAt(0).toUpperCase() + p.slice(1);
+  function renderAcct() {
+    const b = $('#acctBtn');
+    b.textContent = user ? 'Account' : 'Sign in';
+    b.title = user ? `Signed in as ${user.email || 'you'}` : 'Sign in';
+  }
+  async function signIn(provider) {
+    flush();
+    const { error } = await sb.auth.signInWithOAuth({
+      provider,
+      options: { redirectTo: location.origin + location.pathname },
+    });
+    if (error) toast('Sign-in failed: ' + error.message);
+  }
+  async function accountDialog() {
+    if (!user) {
+      const provs = Array.isArray(CFG.providers) ? CFG.providers : ['google'];
+      if (provs.length === 1) return signIn(provs[0]);
+      const pr = modal({
+        title: 'Sign in',
+        extra: `<div class="acts" style="justify-content:flex-start;flex-wrap:wrap">${provs
+          .map(
+            (p) =>
+              `<button class="btn" data-prov="${esc(p)}">Continue with ${esc(provLabel(p))}</button>`,
+          )
+          .join('')}</div>`,
+        ok: 'Close',
+      });
+      $('#dlg')
+        .querySelectorAll('[data-prov]')
+        .forEach((b) => (b.onclick = () => signIn(b.dataset.prov)));
+      return pr;
+    }
+    const r = await modal({
+      title: 'Account',
+      text: `Signed in as ${user.email || 'you'}. Your case file is synced to the cloud (pending).`,
+      left: `<button class="btn" data-m="delete" style="margin-right:auto">Delete account</button>`,
+      ok: 'Sign out',
+      cancel: 'Close',
+    });
+    if (r === 'delete') return deleteAccount();
+    if (!r) return;
+    const { error } = await sb.auth.signOut();
+    toast(error ? 'Sign-out failed: ' + error.message : 'Signed out');
+  }
+  async function deleteAccount() {
+    const ok = await modal({
+      title: 'Delete account?',
+      text: `This permanently deletes the account ${user.email || ''} and all of its cloud data. It can’t be undone. The case file saved in this browser is kept.`,
+      ok: 'Delete account',
+      danger: true,
+    });
+    if (!ok) return;
+    const { error } = await sb.functions.invoke('delete-account', {
+      method: 'POST',
+    });
+    if (error) return toast('Couldn’t delete the account. Try again later.');
+    await sb.auth.signOut({ scope: 'local' });
+    toast('Account deleted');
+  }
+  function loadScript(src) {
+    return new Promise((ok, fail) => {
+      const s = document.createElement('script');
+      s.src = src;
+      s.onload = ok;
+      s.onerror = fail;
+      document.head.appendChild(s);
+    });
+  }
+  async function initAuth() {
+    if (!CFG.supabaseUrl || !CFG.supabaseAnonKey || window.CJAndroid) return;
+    try {
+      await loadScript(
+        'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js',
+      );
+    } catch (e) {
+      return; // offline: no sign-in
+    }
+    sb = window.supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey, {
+      auth: { flowType: 'pkce' },
+    });
+    $('#acctBtn').hidden = false;
+    $('#acctBtn').addEventListener('click', accountDialog);
+    renderAcct();
+    sb.auth.onAuthStateChange((ev, session) => {
+      user = session ? session.user : null;
+      renderAcct();
+    });
+  }
+  initAuth();
 
   /* ---------- views ---------- */
   function setView(v) {
