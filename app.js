@@ -1839,16 +1839,234 @@
       localStorage.setItem(SYNC_KEY, JSON.stringify(meta));
     } catch (e) {}
   };
-  const hasWork = (s) =>
-    ['tags', 'notes', 'read', 'sure', 'next', 'marks'].some(
-      (k) => Object.keys(s[k] || {}).length,
-    ) ||
-    s.folders.length > 0 ||
-    !!s.caseNotes ||
-    s.boards.length > 1 ||
-    s.boards.some((b) => b.items.length) ||
-    s.ledger.some((l) => l.v || l.m || l.p || l.n) ||
-    s.order.some((p, i) => p !== i + 1);
+  // the cloud copy this device last synced with: the common ancestor for a three-way merge
+  const BASE_KEY = 'cj-sync-base';
+  const putBase = (uid, data) => {
+    try {
+      localStorage.setItem(BASE_KEY, JSON.stringify({ uid, data }));
+    } catch (e) {}
+  };
+  const getBase = (uid) => {
+    try {
+      const b = JSON.parse(localStorage.getItem(BASE_KEY));
+      return b && b.uid === uid && valid(b.data) ? b.data : null;
+    } catch (e) {
+      return null;
+    }
+  };
+
+  /* ---------- merging two copies of a case ---------- */
+  // Each piece (a page's notes, a board item, a ledger cell...) is taken from whichever side changed it.
+  // A piece changed differently on both sides is a conflict. With no common ancestor, an empty piece counts as unchanged.
+  const CONTENT = ['tags', 'notes', 'read', 'sure', 'marks', 'boards', 'folders', 'ledger', 'caseNotes', 'order', 'next'];
+  const PAGE_KEYS = ['tags', 'notes', 'read', 'sure', 'marks'];
+  const J = (v) =>
+    JSON.stringify(v === undefined ? null : v, (k, x) =>
+      x && typeof x === 'object' && !Array.isArray(x)
+        ? Object.fromEntries(
+            Object.entries(x).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+          )
+        : x,
+    ); // keys sorted: the database (jsonb) reorders them
+  const blank = (v) =>
+    v === undefined ||
+    v === null ||
+    v === '' ||
+    v === false ||
+    (typeof v === 'object' && !Object.keys(v).length);
+  const same = (a, b) => (blank(a) && blank(b)) || J(a) === J(b);
+  const sameContent = (a, b) => CONTENT.every((k) => same(a[k], b[k]));
+  const keysOf = (...os) => [
+    ...new Set(os.flatMap((o) => Object.keys(o || {}))),
+  ];
+  const seqOf = (s) =>
+    (s.order && s.order.some((p, i) => p !== i + 1)) ||
+    Object.keys(s.next || {}).length
+      ? { order: s.order, next: s.next || {} }
+      : undefined;
+  const ledgerOf = (s) =>
+    (s.ledger || []).some((r) => r.v || r.m || r.p || r.n)
+      ? s.ledger
+      : undefined;
+  const pageOf = (s, p) => {
+    const v = PAGE_KEYS.map((k) => (s[k] || {})[p]);
+    return v.every(blank) ? undefined : v.map((x) => (blank(x) ? null : x));
+  };
+  function mergeCases(base, l, r) {
+    const conf = new Set(),
+      noBase = !base;
+    base = base || {};
+    const pick = (b, x, y, label) => {
+      if (same(x, y)) return x;
+      if (same(x, b)) return y;
+      if (same(y, b)) return x;
+      conf.add(label);
+      return x;
+    };
+    // set merge: keep what either side added, drop what either side removed
+    const union = (b = [], x = [], y = []) => {
+      const out = [];
+      for (const v of [...x, ...y])
+        if (
+          !out.includes(v) &&
+          ((x.includes(v) && y.includes(v)) || !b.includes(v))
+        )
+          out.push(v);
+      return out;
+    };
+    // lists of objects with ids: added, deleted or edited per object
+    const list = (b = [], x = [], y = [], both, label) => {
+      const bi = new Map(b.map((o) => [o.id, o])),
+        xi = new Map(x.map((o) => [o.id, o])),
+        yi = new Map(y.map((o) => [o.id, o])),
+        out = [];
+      for (const o of [...x, ...y.filter((o) => !xi.has(o.id))]) {
+        const B = bi.get(o.id),
+          X = xi.get(o.id),
+          Y = yi.get(o.id);
+        const v = X && Y ? both(B, X, Y) : pick(B, X, Y, label(o));
+        if (v) out.push(v);
+      }
+      return out;
+    };
+    // highlights [start, end, note]: matched by range; overlapping highlights from the two sides are a conflict
+    const marks = (b = [], x = [], y = [], p) => {
+      const wrap = (a) => a.map((h) => ({ id: h[0] + ',' + h[1], h }));
+      const got = list(
+        wrap(b),
+        wrap(x),
+        wrap(y),
+        (B, X, Y) => ({
+          id: X.id,
+          h: [X.h[0], X.h[1], pick(B && B.h[2], X.h[2], Y.h[2], 'p.' + p) || ''],
+        }),
+        () => 'p.' + p,
+      )
+        .map((o) => o.h)
+        .sort((a, c) => a[0] - c[0]);
+      got.forEach((h, i) => {
+        if (i && h[0] < got[i - 1][1]) conf.add('p.' + p);
+      });
+      return got;
+    };
+    const m = { ...l }; // view settings (zoom, open folders...) stay this device's
+    for (const k of PAGE_KEYS) {
+      const out = {};
+      for (const p of keysOf(base[k], l[k], r[k])) {
+        const args = [(base[k] || {})[p], (l[k] || {})[p], (r[k] || {})[p]];
+        const v =
+          k === 'tags'
+            ? union(...args)
+            : k === 'marks'
+              ? marks(...args, p)
+              : pick(...args, 'p.' + p);
+        if (!blank(v)) out[p] = v;
+      }
+      m[k] = out;
+    }
+    const sq = pick(seqOf(base), seqOf(l), seqOf(r), 'page order');
+    m.order = sq ? sq.order : range(1, N);
+    m.next = sq ? sq.next : {};
+    m.caseNotes =
+      pick(base.caseNotes, l.caseNotes, r.caseNotes, 'case notes') || '';
+    m.ledger = Array.from(
+      { length: Math.max(l.ledger.length, r.ledger.length) },
+      (_, i) => {
+        const row = {};
+        for (const f of ['v', 'm', 'p', 'n'])
+          row[f] =
+            pick(
+              ((base.ledger || [])[i] || {})[f],
+              (l.ledger[i] || {})[f],
+              (r.ledger[i] || {})[f],
+              'ledger',
+            ) || '';
+        return row;
+      },
+    );
+    const folderL = (o) => `folder “${o.name}”`;
+    m.folders = list(
+      base.folders,
+      l.folders,
+      r.folders,
+      (B = {}, X, Y) => ({
+        ...X,
+        name: pick(B.name, X.name, Y.name, folderL(X)),
+        pages: union(B.pages, X.pages, Y.pages),
+      }),
+      folderL,
+    );
+    // every new case starts with its own "Main board": with no common ancestor, pair the two first boards
+    let rb = r.boards;
+    const l0 = l.boards[0],
+      r0 = rb[0];
+    if (
+      noBase &&
+      l0 &&
+      r0 &&
+      l0.id !== r0.id &&
+      !rb.some((b) => b.id === l0.id) &&
+      !l.boards.some((b) => b.id === r0.id)
+    )
+      rb = [{ ...r0, id: l0.id }, ...rb.slice(1)];
+    const boardL = (o) => `board “${o.name}”`;
+    m.boards = list(
+      base.boards,
+      l.boards,
+      rb,
+      (B = {}, X, Y) => {
+        const lab = boardL(X),
+          one = (b, x, y) => pick(b, x, y, lab),
+          items = list(B.items, X.items, Y.items, one, () => lab),
+          ids = new Set(items.map((i) => i.id));
+        const out = { ...X, name: pick(B.name, X.name, Y.name, lab), items };
+        if (X.links || Y.links)
+          out.links = list(B.links, X.links, Y.links, one, () => lab).filter(
+            (k) => ids.has(k.a) && ids.has(k.b),
+          );
+        return out;
+      },
+      boardL,
+    );
+    if (!m.boards.length) m.boards = fresh().boards;
+    const act = l.boards[l.active]
+      ? m.boards.findIndex((b) => b.id === l.boards[l.active].id)
+      : 0;
+    m.active = act > 0 ? act : 0;
+    // what each side changed that the other doesn't have, for the conflict dialog
+    const pages = keysOf(...PAGE_KEYS.flatMap((k) => [l[k], r[k]]))
+      .map(Number)
+      .sort((a, b) => a - b);
+    const side = (x, y) => ({
+      pages: pages.filter(
+        (p) =>
+          !same(pageOf(x, p), pageOf(base, p)) &&
+          !same(pageOf(x, p), pageOf(y, p)),
+      ),
+      boards: x.boards
+        .filter(
+          (b) =>
+            !y.boards.some((o) => o.id === b.id) &&
+            !(base.boards || []).some((o) => o.id === b.id),
+        )
+        .map((b) => b.name),
+      other: [
+        ['page order', seqOf],
+        ['ledger', ledgerOf],
+        ['case notes', (s) => s.caseNotes],
+        ['folders', (s) => s.folders],
+      ]
+        .filter(([, f]) => !same(f(x), f(base)) && !same(f(x), f(y)))
+        .map(([n]) => n),
+    });
+    const rr = { ...r, boards: rb };
+    return {
+      data: m,
+      conflicts: [...conf],
+      mine: side(l, rr),
+      cloud: side(rr, l),
+    };
+  }
   function cloudQueue() {
     if (applying) return;
     edits++;
@@ -1889,6 +2107,7 @@
       else {
         meta = { uid, at: rows[0].updated_at, dirty: edits !== snap };
         putMeta();
+        putBase(uid, data);
         syncErr = false;
         if (meta.dirty) pushT = setTimeout(push, 2000);
       }
@@ -1900,16 +2119,20 @@
     pushing = false;
     if (moved) reconcile();
   }
-  function applyRemote(row) {
+  function applyData(data, at, dirty) {
     applying = true;
-    S = adopt(row.data);
+    S = adopt(data);
     openF.clear();
     S.open.forEach((k) => openF.add(k));
     flush();
     refreshAll();
     applying = false;
-    meta = { uid: user.id, at: row.updated_at, dirty: false };
+    meta = { uid: user.id, at, dirty };
     putMeta();
+  }
+  function applyRemote(row) {
+    putBase(user.id, row.data);
+    applyData(row.data, row.updated_at, false);
   }
   async function reconcile() {
     if (!user || pushing || paused) return;
@@ -1937,17 +2160,42 @@
       if (meta.dirty) push();
       return;
     }
-    if (!hasWork(S) || (mine && !meta.dirty)) {
-      applyRemote(row);
-      if (!mine) toast('Loaded your case from the cloud');
+    if (mine && !meta.dirty) return applyRemote(row);
+    flush();
+    const local = JSON.parse(JSON.stringify(S)),
+      mg = mergeCases(getBase(uid), local, row.data);
+    if (!mg.conflicts.length) {
+      // combine quietly: no conflicts, or one side empty
+      putBase(uid, row.data);
+      const dirty = !sameContent(mg.data, row.data);
+      if (sameContent(mg.data, local)) {
+        meta = { uid, at: row.updated_at, dirty };
+        putMeta();
+      } else applyData(mg.data, row.updated_at, dirty);
+      if (dirty) push();
       return;
     }
     paused = true;
     if (!$('#modal').hidden)
       return toast('Sync paused. Open Account to choose a copy.');
+    const more = (a, n, f) =>
+      a.slice(0, n).map(f).join(', ') +
+      (a.length > n ? ` and ${a.length - n} more` : '');
+    const changes = (s) => {
+      const li = [];
+      if (s.pages.length)
+        li.push(`Pages updated: ${more(s.pages, 30, (p) => 'p.' + p)}`);
+      if (s.boards.length)
+        li.push(`Boards created: ${more(s.boards, 10, (n) => `“${n}”`)}`);
+      if (s.other.length) li.push(`Also changed: ${s.other.join(', ')}`);
+      return li.length
+        ? `<ul>${li.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`
+        : '<p>Nothing else.</p>';
+    };
     const r = await modal({
       title: 'Two versions of your case',
-      text: 'This device has work that isn’t in your cloud copy, and the cloud copy is different. Which one should be kept? The other is replaced.',
+      text: 'This device and your cloud copy were changed in ways that can’t be combined. Which one should be kept? The other is replaced.',
+      extra: `<div class="mgcols"><div><h4>This device</h4>${changes(mg.mine)}</div><div><h4>Cloud copy</h4>${changes(mg.cloud)}</div></div><p class="mgboth">Changed differently on both: ${esc(more(mg.conflicts, 15, (c) => c))}</p>`,
       left: `<button class="btn" data-m="keep" style="margin-right:auto">Keep this device’s</button>`,
       ok: 'Use cloud copy',
       cancel: 'Decide later',
