@@ -1982,51 +1982,59 @@
   }
   async function signIn(provider) {
     flush();
+    if (provider === 'google' && CFG.googleClientId) return googleRedirect();
     const { error } = await sb.auth.signInWithOAuth({
       provider,
       options: { redirectTo: location.origin + location.pathname },
     });
     if (error) toast('Sign-in failed: ' + error.message);
   }
-  // Google's own button: Google returns an ID token to this page, so its account picker names this site, not Supabase
-  async function googleButton(el) {
-    try {
-      if (!(window.google && google.accounts && google.accounts.id))
-        await loadScript('https://accounts.google.com/gsi/client');
-      const raw = btoa(
-        String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))),
-      );
-      const hash = [
-        ...new Uint8Array(
-          await crypto.subtle.digest('SHA-256', new TextEncoder().encode(raw)),
-        ),
-      ]
-        .map((b) => b.toString(16).padStart(2, '0'))
-        .join('');
-      if (!el.isConnected) return;
-      google.accounts.id.initialize({
-        client_id: CFG.googleClientId,
-        nonce: hash,
-        callback: (r) => googleDone(r.credential, raw),
-      });
-      google.accounts.id.renderButton(el, {
-        theme: 'outline',
-        size: 'large',
-        text: 'continue_with',
-      });
-    } catch (e) {
-      el.innerHTML = `<button class="btn">Continue with Google</button>`;
-      el.firstChild.onclick = () => signIn('google');
-    }
+  // Google sign-in straight to Google (no Supabase redirect), so Google's account picker names this site.
+  // Google returns an ID token in the URL fragment; Supabase checks it with signInWithIdToken.
+  const rand = () =>
+    [...crypto.getRandomValues(new Uint8Array(16))]
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  const sha256 = async (s) =>
+    [
+      ...new Uint8Array(
+        await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)),
+      ),
+    ]
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  async function googleRedirect() {
+    const nonce = rand(),
+      state = rand();
+    sessionStorage.setItem('cj-google', JSON.stringify({ nonce, state }));
+    const q = new URLSearchParams({
+      client_id: CFG.googleClientId,
+      redirect_uri: location.origin + location.pathname,
+      response_type: 'id_token',
+      scope: 'openid email profile',
+      nonce: await sha256(nonce),
+      state,
+      prompt: 'select_account',
+    });
+    location.assign('https://accounts.google.com/o/oauth2/v2/auth?' + q);
   }
-  async function googleDone(token, nonce) {
-    const c = $('#dlg [data-m="0"]');
-    if (c) c.click();
-    flush();
+  async function googleReturn() {
+    const h = new URLSearchParams(location.hash.slice(1));
+    if (!h.has('id_token') && !h.has('error')) return;
+    history.replaceState(null, '', location.pathname + location.search);
+    const saved = JSON.parse(sessionStorage.getItem('cj-google') || '{}');
+    sessionStorage.removeItem('cj-google');
+    if (h.has('error')) {
+      if (h.get('error') !== 'access_denied')
+        toast('Sign-in failed: ' + h.get('error'));
+      return;
+    }
+    if (!saved.state || h.get('state') !== saved.state)
+      return toast('Sign-in failed: please try again.');
     const { error } = await sb.auth.signInWithIdToken({
       provider: 'google',
-      token,
-      nonce,
+      token: h.get('id_token'),
+      nonce: saved.nonce,
     });
     if (error) toast('Sign-in failed: ' + error.message);
   }
@@ -2037,15 +2045,13 @@
     }
     if (!user) {
       const provs = Array.isArray(CFG.providers) ? CFG.providers : ['google'];
-      const gsi = !!CFG.googleClientId && provs.includes('google');
-      if (provs.length === 1 && !gsi) return signIn(provs[0]);
+      if (provs.length === 1) return signIn(provs[0]);
       const pr = modal({
         title: 'Sign in',
         extra: `<div class="acts" style="justify-content:flex-start;flex-wrap:wrap">${provs
-          .map((p) =>
-            p === 'google' && gsi
-              ? '<div id="gsiBtn"></div>'
-              : `<button class="btn" data-prov="${esc(p)}">Continue with ${esc(provLabel(p))}</button>`,
+          .map(
+            (p) =>
+              `<button class="btn" data-prov="${esc(p)}">Continue with ${esc(provLabel(p))}</button>`,
           )
           .join('')}</div>`,
         ok: null,
@@ -2054,7 +2060,6 @@
       $('#dlg')
         .querySelectorAll('[data-prov]')
         .forEach((b) => (b.onclick = () => signIn(b.dataset.prov)));
-      if (gsi) googleButton($('#gsiBtn'));
       return pr;
     }
     const r = await modal({
@@ -2127,6 +2132,7 @@
       renderAcct();
       if (user) setTimeout(reconcile); // don't await Supabase calls inside this callback
     });
+    googleReturn();
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden && user) reconcile();
     });
