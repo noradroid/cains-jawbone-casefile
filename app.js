@@ -1988,6 +1988,48 @@
     });
     if (error) toast('Sign-in failed: ' + error.message);
   }
+  // Google's own button: Google returns an ID token to this page, so its account picker names this site, not Supabase
+  async function googleButton(el) {
+    try {
+      if (!(window.google && google.accounts && google.accounts.id))
+        await loadScript('https://accounts.google.com/gsi/client');
+      const raw = btoa(
+        String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))),
+      );
+      const hash = [
+        ...new Uint8Array(
+          await crypto.subtle.digest('SHA-256', new TextEncoder().encode(raw)),
+        ),
+      ]
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+      if (!el.isConnected) return;
+      google.accounts.id.initialize({
+        client_id: CFG.googleClientId,
+        nonce: hash,
+        callback: (r) => googleDone(r.credential, raw),
+      });
+      google.accounts.id.renderButton(el, {
+        theme: 'outline',
+        size: 'large',
+        text: 'continue_with',
+      });
+    } catch (e) {
+      el.innerHTML = `<button class="btn">Continue with Google</button>`;
+      el.firstChild.onclick = () => signIn('google');
+    }
+  }
+  async function googleDone(token, nonce) {
+    const c = $('#dlg [data-m="0"]');
+    if (c) c.click();
+    flush();
+    const { error } = await sb.auth.signInWithIdToken({
+      provider: 'google',
+      token,
+      nonce,
+    });
+    if (error) toast('Sign-in failed: ' + error.message);
+  }
   async function accountDialog() {
     if (user && paused) {
       paused = false;
@@ -1995,13 +2037,15 @@
     }
     if (!user) {
       const provs = Array.isArray(CFG.providers) ? CFG.providers : ['google'];
-      if (provs.length === 1) return signIn(provs[0]);
+      const gsi = !!CFG.googleClientId && provs.includes('google');
+      if (provs.length === 1 && !gsi) return signIn(provs[0]);
       const pr = modal({
         title: 'Sign in',
         extra: `<div class="acts" style="justify-content:flex-start;flex-wrap:wrap">${provs
-          .map(
-            (p) =>
-              `<button class="btn" data-prov="${esc(p)}">Continue with ${esc(provLabel(p))}</button>`,
+          .map((p) =>
+            p === 'google' && gsi
+              ? '<div id="gsiBtn"></div>'
+              : `<button class="btn" data-prov="${esc(p)}">Continue with ${esc(provLabel(p))}</button>`,
           )
           .join('')}</div>`,
         ok: 'Close',
@@ -2009,6 +2053,7 @@
       $('#dlg')
         .querySelectorAll('[data-prov]')
         .forEach((b) => (b.onclick = () => signIn(b.dataset.prov)));
+      if (gsi) googleButton($('#gsiBtn'));
       return pr;
     }
     const r = await modal({
