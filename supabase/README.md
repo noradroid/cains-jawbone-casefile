@@ -18,27 +18,14 @@ npx supabase functions deploy delete-account --yes
 
 ## Google sign-in
 
-The app sends Google sign-in straight to Google (not through Supabase), so Google's page names this site instead of `<project-ref>.supabase.co`. Google returns an ID token to the page, which passes it to Supabase with `signInWithIdToken`.
+Supabase's side of Google sign-in. The Google Cloud side and the ways to do it are in the [main README](../README.md#google-sign-in).
 
-Setup:
-
-1. Set `GOOGLE_CLIENT_ID` (the OAuth Web client ID) in `.env` and in Vercel > Settings > Environment Variables, then run `sh tools/stamp-version.sh`. Leave it unset to fall back to Supabase's redirect sign-in.
-2. Use the same client ID in Supabase > Authentication > Providers > Google, or Supabase rejects the token.
-3. In Google Cloud > Clients > the Web client > **Authorized redirect URIs** (not JavaScript origins), add each, exactly, with the trailing slash, then click **Save**:
-   - `https://cains-jawbone-casefile.vercel.app/`
-   - `http://localhost:5137/`
-   - `https://<project-ref>.supabase.co/auth/v1/callback` (for other providers)
-4. In Google Auth Platform > Branding > **Authorized domains**, add `cains-jawbone-casefile.vercel.app` (`vercel.app` itself isn't accepted). localhost doesn't need it.
-5. In Supabase > Authentication > URL Configuration > **Redirect URLs**, add `https://cains-jawbone-casefile.vercel.app/**` and `http://localhost:5137/**` (used by other providers; Supabase sends unlisted ones to the Site URL).
-
-Google's page shows the app name from Google Auth Platform > Branding. It is shared by every client in that Google Cloud project.
-
-Troubleshooting:
+1. In Google Cloud > Clients, create (or reuse) an OAuth **Web application** client.
+2. In Supabase > Authentication > Providers > **Google**, turn it on and paste that client's ID and secret. It must be the same client ID as `GOOGLE_CLIENT_ID`, or Supabase rejects the ID tokens the app sends with `signInWithIdToken`.
+3. In the Google client's **Authorized redirect URIs**, add Supabase's callback, `https://<project-ref>.supabase.co/auth/v1/callback`. It is used by `signInWithOAuth` (the fallback when `GOOGLE_CLIENT_ID` is unset, and any other provider).
+4. In Supabase > Authentication > URL Configuration > **Redirect URLs**, add `https://cains-jawbone-casefile.vercel.app/**` and `http://localhost:5137/**`. Supabase sends any redirect not listed to the **Site URL**.
 
 | Error | Fix |
 |---|---|
-| `redirect_uri_mismatch` / "register the redirect URI" | Click **error details** on Google's page to see the `redirect_uri` sent; add it exactly to Authorized redirect URIs. Check step 4. Changes can take from 5 minutes to a few hours to apply. |
-| Lands on another site with `?code=...` | The redirect URL isn't in Supabase's Redirect URLs (step 5). |
-| "Sign-in failed: please try again." | The sign-in was started in another tab or browser session; start again from the same tab. |
-
-Test locally: `python -m http.server 5137`, then open `http://localhost:5137/`.
+| Lands on another site with `?code=...` | The redirect URL isn't in Supabase's Redirect URLs (step 4), so Supabase used the Site URL. |
+| Sign-in fails with an audience or nonce error | The client ID in Supabase's Google provider doesn't match `GOOGLE_CLIENT_ID` (step 2). |
