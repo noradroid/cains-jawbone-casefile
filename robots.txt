@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://cains-jawbone-casefile.vercel.app/sitemap.xml

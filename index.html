@@ -3,7 +3,36 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>Cain's Jawbone Case File</title>
+    <title>Cain's Jawbone Case File: solve the 100-page mystery</title>
+    <meta
+      name="description"
+      content="Trying to solve Cain's Jawbone? Read and search all 100 pages, add notes, pin clues to a board and connect them, and work out the six murders."
+    />
+    <link rel="canonical" href="https://cains-jawbone-casefile.vercel.app/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Cain's Jawbone Case File" />
+    <meta property="og:title" content="Cain's Jawbone Case File" />
+    <meta
+      property="og:description"
+      content="A tool to help you solve Cain's Jawbone. Read and search all 100 pages, add notes, and pin and connect clues on a board."
+    />
+    <meta
+      property="og:url"
+      content="https://cains-jawbone-casefile.vercel.app/"
+    />
+    <meta name="twitter:card" content="summary" />
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "WebApplication",
+        "name": "Cain's Jawbone Case File",
+        "url": "https://cains-jawbone-casefile.vercel.app/",
+        "applicationCategory": "GameApplication",
+        "operatingSystem": "Any",
+        "browserRequirements": "Requires JavaScript",
+        "description": "A tool to help you solve Cain's Jawbone, the 1934 murder mystery by Edward Powys Mathers (Torquemada), whose 100 pages are printed out of order."
+      }
+    </script>
     <link
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%A6%B4%3C/text%3E%3C/svg%3E"
@@ -12,6 +41,15 @@
     <link rel="stylesheet" href="styles.css" />
   </head>
   <body data-view="board">
+    <noscript>
+      <p style="padding: 24px">
+        Cain's Jawbone Case File helps you solve Cain's Jawbone, the 1934
+        murder mystery by Edward Powys Mathers (Torquemada), whose 100 pages are printed out
+        of order. Read and search every page, add notes, pin clues to a board
+        and connect them, and work out who killed whom. You need JavaScript
+        turned on to use it.
+      </p>
+    </noscript>
     <header class="top">
       <h1>Cain's Jawbone<span>CASE FILE</span></h1>
       <nav id="tabs">
@@ -153,23 +191,25 @@
           references. Only a handful of people are known to have solved it: two
           in 1935, and John Finnemore in 2020.
         </p>
-        <h4>How to work the case</h4>
-        <ul>
-          <li>
-            <b>Cabinet:</b> every page, your folders, tag folders, and search.
-          </li>
-          <li>
-            <b>Page reader:</b> highlight and annotate words, tag pages, lock a
-            page to the one before or after it.
-          </li>
-          <li>
-            <b>Board:</b> pin pages, quotes and notes, then drag a red pin to
-            another to connect them with string.
-          </li>
-          <li>
-            <b>Solution:</b> put the pages in order and record your verdict.
-          </li>
-        </ul>
+        <div data-nosnippet>
+          <h4>How to work the case</h4>
+          <ul>
+            <li>
+              <b>Cabinet:</b> every page, your folders, tag folders, and search.
+            </li>
+            <li>
+              <b>Page reader:</b> highlight and annotate words, tag pages, lock
+              a page to the one before or after it.
+            </li>
+            <li>
+              <b>Board:</b> pin pages, quotes and notes, then drag a red pin to
+              another to connect them with string.
+            </li>
+            <li>
+              <b>Solution:</b> put the pages in order and record your verdict.
+            </li>
+          </ul>
+        </div>
         <div class="acts">
           <p class="fine">
             Saved in this browser only. Use Save / load to move to another
