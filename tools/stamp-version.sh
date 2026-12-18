@@ -18,10 +18,16 @@ if [ -f .env ]; then
   cr="$(printf '\r')"
   while IFS='=' read -r k v || [ -n "$k" ]; do
     v="${v%"$cr"}"; v="${v#[\"\']}"; v="${v%[\"\']}"
-    case "$k" in SUPABASE_URL|SUPABASE_ANON_KEY|SUPABASE_PROVIDERS|GOOGLE_CLIENT_ID) export "$k=$v" ;; esac
+    case "$k" in SUPABASE_URL|SUPABASE_ANON_KEY|SUPABASE_PROVIDERS|GOOGLE_CLIENT_ID|GOOGLE_SITE_VERIFICATION) export "$k=$v" ;; esac
   done < .env
 fi
 providers="$(printf '%s' "${SUPABASE_PROVIDERS:-google}" | tr -d " '\"" | sed "s/[^,][^,]*/'&'/g; s/,/, /g")"
 printf "window.CJ_CONFIG = {\r\n  supabaseUrl: '%s',\r\n  supabaseAnonKey: '%s',\r\n  providers: [%s],\r\n  googleClientId: '%s',\r\n};\r\n" \
   "${SUPABASE_URL:-}" "${SUPABASE_ANON_KEY:-}" "$providers" "${GOOGLE_CLIENT_ID:-}" > config.js
 echo "config.js: ${SUPABASE_URL:-sign-in off}"
+
+# Fills the Google Search Console tag in index.html. Only on Vercel, so local runs leave the tracked file alone.
+if [ -n "${VERCEL:-}" ] && [ -n "${GOOGLE_SITE_VERIFICATION:-}" ]; then
+  sed -i "s|GOOGLE_SITE_VERIFICATION|$GOOGLE_SITE_VERIFICATION|" index.html
+  echo "index.html: site verification set"
+fi
