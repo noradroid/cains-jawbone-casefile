@@ -36,3 +36,33 @@ Google's page says "continue to ..." with the domain that receives the sign-in, 
 | **Server-side callback** (e.g. strayblog's `/auth/callback`, `@supabase/ssr`) | The backend redirects to a server route that exchanges the code and stores the session in httpOnly cookies. | The backend's domain | A server (Next.js or similar) | Only for apps with a server; the session can't be read by page scripts (safer against XSS) |
 
 The session is kept in localStorage in every browser-only way (fine here: row level security limits each user to their own row, and the CSP in `vercel.json` limits which scripts can run).
+
+## SEO
+
+What's in the site:
+
+| File | What it does |
+|---|---|
+| `index.html` `<head>` | Title, description (keep it 120–155 characters), canonical URL, link preview tags (`og:*`, `twitter:card`), JSON-LD (`WebApplication`) and the Search Console verification tag |
+| `index.html` `<noscript>` | A plain description of the site for crawlers that don't run JavaScript |
+| `index.html` `data-nosnippet` | Keeps the intro's "How to work the case" list out of Google's snippet |
+| `og-image.png` | The link preview picture (1200×630) |
+| `robots.txt`, `sitemap.xml` | Allow everything; list the homepage |
+
+`pages.json` (the book's text) is loaded by script and deliberately not put in the HTML: it would make the page heavy and fill snippets with the book's text.
+
+Setup:
+
+1. In [Google Search Console](https://search.google.com/search-console), add a **URL prefix** property for `https://cains-jawbone-casefile.vercel.app/` and choose **HTML tag**.
+2. Copy only the tag's `content` value into `GOOGLE_SITE_VERIFICATION` in Vercel > Settings > Environment Variables. On Vercel builds, `tools/stamp-version.sh` puts it in place of the `GOOGLE_SITE_VERIFICATION` placeholder in `index.html` (local runs leave the file alone).
+3. Deploy, check the tag in View Source on the live page, then click **Verify**.
+4. In Search Console, submit `sitemap.xml` under **Sitemaps**, and use **URL Inspection** > **Request indexing** for the homepage.
+5. Check with `site:cains-jawbone-casefile.vercel.app` on Google. It takes days to weeks; **Performance** shows which searches find the site.
+
+To rank:
+
+- Links from other sites matter most: r/CainsJawbone, the GitHub repo's About field and README, puzzle forums and Discords.
+- "Cain's Jawbone" alone competes with the book itself, so the text aims at searches like "solve Cain's Jawbone" and "Cain's Jawbone tool".
+- A custom domain helps over time. If you add one, update the canonical URL, `og:url`, `og:image`, the JSON-LD `url`, `robots.txt`, `sitemap.xml`, and the Google sign-in redirect URIs and Authorized domains.
+
+Check link previews with [opengraph.xyz](https://www.opengraph.xyz/) or by pasting the link into Discord. Sites cache previews, so a changed image can take a while to show.

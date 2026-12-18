@@ -2562,10 +2562,97 @@
   refreshAll();
   if (!S.introSeen) showIntro();
 
+  // Easter egg: type "goingastray" anywhere.
+  let eggBuf = '',
+    eggFrom = null;
+  function confetti() {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const c = document.createElement('canvas'),
+      x = c.getContext('2d'),
+      dpr = devicePixelRatio || 1,
+      W = innerWidth,
+      H = innerHeight,
+      cols = ['#b3261e', '#e2c690', '#f4ecd8', '#b4875a', '#2f6f4f', '#3a5a8c'];
+    c.id = 'confetti';
+    c.width = W * dpr;
+    c.height = H * dpr;
+    x.scale(dpr, dpr);
+    document.body.append(c);
+    const P = Array.from({ length: 160 }, () => ({
+      x: W / 2 + (Math.random() - 0.5) * W * 0.3,
+      y: H * 0.35,
+      vx: (Math.random() - 0.5) * 14,
+      vy: -Math.random() * 14 - 4,
+      r: Math.random() * Math.PI,
+      vr: (Math.random() - 0.5) * 0.3,
+      w: 6 + Math.random() * 6,
+      h: 4 + Math.random() * 4,
+      c: cols[(Math.random() * cols.length) | 0],
+    }));
+    const t0 = performance.now();
+    (function frame(t) {
+      x.clearRect(0, 0, W, H);
+      for (const p of P) {
+        p.vy += 0.35;
+        p.vx *= 0.99;
+        p.x += p.vx;
+        p.y += p.vy;
+        p.r += p.vr;
+        x.save();
+        x.translate(p.x, p.y);
+        x.rotate(p.r);
+        x.fillStyle = p.c;
+        x.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+        x.restore();
+      }
+      if (t - t0 < 4000) requestAnimationFrame(frame);
+      else c.remove();
+    })(t0);
+  }
+  function showEgg() {
+    eggFrom = document.activeElement;
+    $('#egg .eggvid').innerHTML =
+      '<iframe src="https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ" title="YouTube video" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>';
+    $('#egg').hidden = false;
+    $('#eggX').focus({ preventScroll: true });
+    confetti();
+  }
+  function hideEgg() {
+    $('#egg').hidden = true;
+    $('#egg .eggvid').innerHTML = '';
+    if (eggFrom && eggFrom.focus) eggFrom.focus();
+  }
+  document.addEventListener(
+    'keydown',
+    (e) => {
+      if (e.key.length !== 1 || e.ctrlKey || e.metaKey || e.altKey) return;
+      eggBuf = (eggBuf + e.key.toLowerCase()).slice(-11);
+      if (eggBuf === 'goingastray' && $('#egg').hidden) {
+        eggBuf = '';
+        showEgg();
+      }
+    },
+    true,
+  );
+  $('#eggX').addEventListener('click', hideEgg);
+  $('#egg').addEventListener('click', (e) => {
+    if (e.target.id === 'egg') hideEgg();
+  });
+  $('#egg').addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      e.stopPropagation();
+      hideEgg();
+    }
+  });
+
   // Hooks for the Android app shell (harmless in a browser).
   window.cjFlush = flush;
   window.cjBack = () => {
     // returns true if the back press was handled in-app
+    if (!$('#egg').hidden) {
+      hideEgg();
+      return true;
+    }
     if (!$('#intro').hidden) {
       hideIntro();
       return true;
