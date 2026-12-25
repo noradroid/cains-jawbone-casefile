@@ -182,13 +182,15 @@
     ok = 'OK',
     cancel = 'Cancel',
     danger,
+    plain,
     extra = '',
     left = '',
+    after = '',
   }) {
     return new Promise((res) => {
       $('#dlg').innerHTML =
         `<h3>${esc(title)}</h3>${text ? `<p>${esc(text)}</p>` : ''}${input !== undefined ? `<input id="mIn" value="${esc(input)}">` : ''}${extra}
-      <div class="acts">${left}<button class="btn" data-m="0">${esc(cancel)}</button>${ok ? `<button class="btn ${danger ? 'red' : 'red'}" data-m="1">${esc(ok)}</button>` : ''}</div>`;
+      <div class="acts">${left}<button class="btn" data-m="0">${esc(cancel)}</button>${ok ? `<button class="btn${plain ? '' : ' red'}" data-m="1">${esc(ok)}</button>` : ''}</div>${after}`;
       $('#modal').hidden = false;
       const inp = $('#mIn');
       if (inp) {
@@ -2225,7 +2227,8 @@
     })[p] || p.charAt(0).toUpperCase() + p.slice(1);
   function renderAcct() {
     const b = $('#acctBtn');
-    b.textContent = user ? 'Account' : 'Sign in';
+    b.querySelector('.lbl').textContent = user ? 'Account' : 'Sign in';
+    b.setAttribute('aria-label', user ? 'Account' : 'Sign in');
     b.title = user ? `Signed in as ${user.email || 'you'}` : 'Sign in';
   }
   async function signIn(provider) {
@@ -2317,9 +2320,10 @@
           ? 'Couldn’t reach the cloud. Your case is saved in this browser and will sync when it can.'
           : 'Your case file is synced to the cloud.'
       }`,
-      left: `<button class="btn" data-m="delete" style="margin-right:auto">Delete account</button>`,
       ok: 'Sign out',
+      plain: true,
       cancel: 'Close',
+      after: `<div class="dzone"><button data-m="delete">Delete account</button></div>`,
     });
     if (r === 'delete') return deleteAccount();
     if (!r) return;

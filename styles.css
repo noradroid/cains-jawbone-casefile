@@ -351,3 +351,14 @@ mark.hn{border-bottom:2px dotted #b3261e}
 .selbar button+button{border-left:1px solid #5a4636}
 .selbar button:hover,.selbar button:focus-visible{background:#3d2e22}
 .selbar [data-sel=hl]{color:#ffe066}
+.dzone{margin-top:18px;padding-top:10px;border-top:1px dashed #c8b48e}
+.dzone button{background:none;border:0;padding:8px 0;min-height:44px;color:var(--red);text-decoration:underline;font-size:14px}
+/* header buttons: text labels, icons only on phones so the full name fits */
+.top .ico{display:none;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+@media(max-width:600px){
+  .top .ico{display:block}
+  .top .lbl{display:none}
+  #searchBtn,#saveBtn,#acctBtn{width:38px;height:38px;padding:0;display:grid;place-items:center}
+  .top{column-gap:6px}
+}
+@media(max-width:349px){.top h1{font-size:15px}}
